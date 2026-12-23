@@ -120,6 +120,28 @@ async function load(ref: FlowRef, client: S3Client): Promise<unknown> {
 }
 
 /**
+ * Keeps the callback token of a reference on the payload it resolved to. The token is
+ * merged next to `$flowRef` by the workflow, so it is not part of the stored payload and
+ * would be lost otherwise. The token always wins over a stored field with the same name.
+ */
+function carryTaskToken(ref: FlowRef, resolved: unknown): unknown {
+  const token = ref.taskToken;
+  if (typeof token !== "string") return resolved;
+  if (
+    typeof resolved === "object" &&
+    resolved !== null &&
+    !Array.isArray(resolved)
+  ) {
+    return { ...resolved, taskToken: token };
+  }
+  // The task would otherwise wait until its timeout. The token is never logged.
+  console.warn(
+    "cdk-sfn-flow-runtime: a callback task's input resolved to an array or a primitive, so its task token could not be attached. Wrap the callback input with the task's 'input' option.",
+  );
+  return resolved;
+}
+
+/**
  * Recursively replaces every `$flowRef` object in `value` (including inside
  * Parallel-merged objects and Map result arrays) with the payload it points to.
  * References outside `allowedBuckets` / `allowedKeyPrefixes` are rejected.
@@ -134,7 +156,7 @@ export async function resolveRefs<T = unknown>(
   const visit = async (node: unknown): Promise<unknown> => {
     if (isFlowRef(node)) {
       assertTrusted(node, buckets, options.allowedKeyPrefixes);
-      return visit(await load(node, client));
+      return carryTaskToken(node, await visit(await load(node, client)));
     }
     if (Array.isArray(node)) {
       return Promise.all(node.map(visit));
