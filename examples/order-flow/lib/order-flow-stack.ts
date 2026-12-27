@@ -76,6 +76,9 @@ export class OrderFlowStack extends Stack {
           invoke: Invoke.lambda(notifyFn),
           pattern: TaskPattern.CALLBACK,
           timeout: Duration.days(2),
+          // The approver's output would replace the order, and Ship reads the order.
+          // Keep the state input instead.
+          output: "{% $states.input %}",
           next: "CoolOff",
         }),
         Step.wait("CoolOff", { seconds: 300 }),
