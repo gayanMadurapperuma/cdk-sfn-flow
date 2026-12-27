@@ -2,7 +2,6 @@
 
 [![build](https://github.com/gayanMadurapperuma/cdk-sfn-flow/actions/workflows/build.yml/badge.svg)](https://github.com/gayanMadurapperuma/cdk-sfn-flow/actions/workflows/build.yml)
 [![npm](https://img.shields.io/npm/v/cdk-sfn-flow)](https://www.npmjs.com/package/cdk-sfn-flow)
-[![PyPI](https://img.shields.io/pypi/v/cdk-sfn-flow)](https://pypi.org/project/cdk-sfn-flow/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 **Describe behaviour, not states.** `FlowWorkflow` is an AWS CDK construct that turns a small, typed
@@ -154,18 +153,23 @@ flowchart TD
   parallel branch or map iterator) ends that list. Loops are allowed via `choice`.
 - **Defaults.** `defaults.retry` and `defaults.disableRetry` apply to every `task`; `defaults.timeout`
   applies to `task` and `subflow` steps. Per-step values override them.
-  - Built-in retry: `States.TaskFailed` and the three `Lambda.*` service errors; 3 attempts, 2 s interval, backoff 2, full jitter.
+  - Built-in retry: `States.TaskFailed` and the three `Lambda.*` service errors; up to 3 retries (4 runs in total), 2 s interval, backoff 2, full jitter.
+    `States.TaskFailed` also matches errors the function raised after its side effects, so a retry can run them again.
+    For a function that is not idempotent, retry only Lambda's own errors with `retry: { errors: RetryPresets.lambdaTransient }`
+    (`Lambda.ServiceException`, `Lambda.SdkClientException`, `Lambda.TooManyRequestsException`).
   - A `parallel`, `map` or `subflow` is retried only when the step sets `retry` (or `disableRetry: false`).
     Retrying one re-runs everything inside it, on top of the retries of its tasks.
   - `defaults.catchErrors` applies to top-level steps. A failure inside a branch or iterator surfaces on the
     enclosing `parallel`/`map`, which catches it.
   - If `alarms.topic` is set and `defaults.catchErrors` is not, every top-level step gets a catch that
-    publishes the error to SNS (`FlowNotifyFailure`) and then fails (`FlowFailed`).
+    keeps the error (`FlowCaptureFailure`), publishes it to SNS (`FlowNotifyFailure`) and then fails with the same
+    error (`FlowFailed`). If the publish fails, the execution fails with the original error (`FlowFailedAlertError`).
 - **IAM.** Grants come from the CDK task constructs and are derived from what each step references.
   - `Invoke.sdk` and DynamoDB get exactly the action they call, on the resources you pass.
   - Payload bucket grants are scoped to `flow/<workflow-name>/*`.
-  - The only `*` resource is `states:InvokeHTTPEndpoint` for `Invoke.http`, which AWS requires; it is
-    narrowed by an endpoint condition.
+  - Some actions take `*` as the resource because AWS does not support resource-level permissions for them:
+    `states:InvokeHTTPEndpoint` for `Invoke.http` (narrowed by an endpoint condition), and the log delivery
+    and X-Ray actions that Step Functions uses for logging and tracing.
 - **Observability.** A log group with 30-day retention (`ERROR` level, no execution data by default) and
   X-Ray tracing are on by default. `alarms` adds CloudWatch alarms on `ExecutionsFailed`,
   `ExecutionsTimedOut` and (opt-in) `ExecutionThrottled`.
@@ -231,15 +235,35 @@ Exposed: `stateMachine`, `role`, `logGroup`, `alarms`, `payloadBucket`, `workflo
 For callback tasks the task token is merged into the payload as `taskToken`. DynamoDB `paramsExpr` is
 merged with `TableName`, which always is the table you passed.
 
+**Callback tasks and offloaded input.** When the input of a callback task is an S3 reference (the payload
+strategy offloaded the previous output), the token must travel with the resolved data. Runtime 0.2.1 and
+later keep it. With an older runtime, wrap the input in an inline object with the task's `input` option, so
+the token is merged into a plain object:
+
+```ts
+Step.task('Approval', {
+  invoke: Invoke.lambda(notifyFn),
+  pattern: TaskPattern.CALLBACK,
+  input: '{% { "order": $states.input } %}',
+});
+```
+
 ## Payload strategy
 
-Step Functions limits state payloads to 256 KB. `payload.strategy` decides what happens with bigger outputs:
+Step Functions limits state payloads to 256 KB. `payload.strategy` decides what happens with bigger outputs.
+A `parallel` combines its branch outputs into one state. An offloaded branch contributes only a small
+reference, but inline branch outputs count against the same 256 KB together, so offloading does not remove
+the limit for a wide parallel with large inline results.
 
 | Strategy | Infrastructure | Runtime (`withPayload`) |
 |---|---|---|
 | `INLINE` (default) | nothing | nothing |
 | `S3` | payload bucket (SSE, public access blocked, SSL enforced, expiry after `retentionDays`); read/write on `flow/<workflow>/*` for every referenced Lambda; settings sent with each invocation | always offloads outputs and resolves inputs |
 | `AUTO` | same as `S3`, plus the threshold | offloads only outputs above `thresholdKb` |
+
+**Restricting buckets.** By default a Lambda trusts the bucket named in the input envelope, which the caller
+controls. Set `payload: { strategy, restrictBuckets: true }` to trust only the workflow's own bucket and
+`flow/` keys. This needs runtime 0.2.1 or later; older runtimes ignore the setting.
 
 Wrap your handlers with the runtime:
 

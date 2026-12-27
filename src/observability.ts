@@ -125,8 +125,12 @@ export interface AlarmsConfig {
 }
 
 /** State names of the generated global catch. */
+/** Entry of the generated catch-all: keeps the original error while the alert is sent. */
+export const GLOBAL_CATCH_CAPTURE = "FlowCaptureFailure";
 export const GLOBAL_CATCH_NOTIFY = "FlowNotifyFailure";
 export const GLOBAL_CATCH_FAIL = "FlowFailed";
+/** Fails with the original error when the alert itself cannot be sent. */
+export const GLOBAL_CATCH_FAIL_ORIGINAL = "FlowFailedAlertError";
 
 /**
  * Creates `FlowNotifyFailure` (SNS publish of the error) followed by `FlowFailed`.
@@ -136,6 +140,11 @@ export function createGlobalCatch(
   topic: sns.ITopic,
   workflowName: string,
 ): sfn.State {
+  // The error is stored in a variable first. If the publish fails, its own error replaces the
+  // input, so the catch on the publish reads the original error from the variable.
+  const capture = sfn.Pass.jsonata(scope, GLOBAL_CATCH_CAPTURE, {
+    assign: { failure: "{% $states.input %}" },
+  });
   const notify = tasks.SnsPublish.jsonata(scope, GLOBAL_CATCH_NOTIFY, {
     topic,
     subject: `Workflow ${workflowName} failed`.slice(0, 100),
@@ -149,8 +158,14 @@ export function createGlobalCatch(
     error: "{% $states.input.Error %}",
     cause: "{% $states.input.Cause %}",
   });
+  const failOriginal = sfn.Fail.jsonata(scope, GLOBAL_CATCH_FAIL_ORIGINAL, {
+    error: "{% $failure.Error %}",
+    cause: "{% $failure.Cause %}",
+  });
+  notify.addCatch(failOriginal, { errors: ["States.ALL"] });
   notify.next(fail);
-  return notify;
+  capture.next(notify);
+  return capture;
 }
 
 /** Creates the configured alarms, with actions to the topic if given. */

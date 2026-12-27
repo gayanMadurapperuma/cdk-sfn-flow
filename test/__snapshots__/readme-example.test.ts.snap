@@ -235,7 +235,7 @@ exports[`README example synthesises 1`] = `
           "Fn::Join": [
             "",
             [
-              "{"StartAt":"Validate","States":{"Validate":{"Next":"Enrich","Retry":[{"ErrorEquals":["States.TaskFailed","Lambda.ServiceException","Lambda.TooManyRequestsException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":3,"BackoffRate":2,"JitterStrategy":"FULL"}],"Catch":[{"ErrorEquals":["States.ALL"],"Next":"FlowNotifyFailure"}],"Type":"Task","TimeoutSeconds":120,"Arguments":"{% { \\"$flow\\": { \\"prefix\\": \\"flow/TestStackOrderFlow6D17FD65\\", \\"execution\\": $states.context.Execution.Name, \\"step\\": $states.context.State.Name, \\"keepInline\\": [\\"sku\\"], \\"bucket\\": \\"",
+              "{"StartAt":"Validate","States":{"Validate":{"Next":"Enrich","Retry":[{"ErrorEquals":["States.TaskFailed","Lambda.ServiceException","Lambda.TooManyRequestsException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":3,"BackoffRate":2,"JitterStrategy":"FULL"}],"Catch":[{"ErrorEquals":["States.ALL"],"Next":"FlowCaptureFailure"}],"Type":"Task","TimeoutSeconds":120,"Arguments":"{% { \\"$flow\\": { \\"prefix\\": \\"flow/TestStackOrderFlow6D17FD65\\", \\"execution\\": $states.context.Execution.Name, \\"step\\": $states.context.State.Name, \\"keepInline\\": [\\"sku\\"], \\"bucket\\": \\"",
               {
                 "Ref": "OrderFlowPayloadBucketD37B8B2B",
               },
@@ -265,11 +265,11 @@ exports[`README example synthesises 1`] = `
               {
                 "Ref": "AWS::Partition",
               },
-              ":states:::dynamodb:getItem"}}}]},"Route":{"Type":"Choice","Choices":[{"Condition":"{% $states.input.pricing.total > 1000 %}","Next":"Approval"}],"Default":"Ship"},"Ship":{"End":true,"Retry":[{"ErrorEquals":["States.TaskFailed","Lambda.ServiceException","Lambda.TooManyRequestsException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":3,"BackoffRate":2,"JitterStrategy":"FULL"}],"Catch":[{"ErrorEquals":["States.ALL"],"Next":"FlowNotifyFailure"}],"Type":"Task","TimeoutSeconds":120,"Arguments":{"Entries":[{"Detail":"{% $states.input %}","DetailType":"OrderReady","Source":"orders"}]},"Resource":"arn:",
+              ":states:::dynamodb:getItem"}}}]},"Route":{"Type":"Choice","Choices":[{"Condition":"{% $states.input.pricing.total > 1000 %}","Next":"Approval"}],"Default":"Ship"},"Ship":{"End":true,"Retry":[{"ErrorEquals":["States.TaskFailed","Lambda.ServiceException","Lambda.TooManyRequestsException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":3,"BackoffRate":2,"JitterStrategy":"FULL"}],"Catch":[{"ErrorEquals":["States.ALL"],"Next":"FlowCaptureFailure"}],"Type":"Task","TimeoutSeconds":120,"Arguments":{"Entries":[{"Detail":"{% $states.input %}","DetailType":"OrderReady","Source":"orders"}]},"Resource":"arn:",
               {
                 "Ref": "AWS::Partition",
               },
-              ":states:::events:putEvents"},"CoolOff":{"Type":"Wait","Seconds":300,"Next":"Ship"},"Approval":{"Next":"CoolOff","Retry":[{"ErrorEquals":["States.TaskFailed","Lambda.ServiceException","Lambda.TooManyRequestsException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":3,"BackoffRate":2,"JitterStrategy":"FULL"}],"Catch":[{"ErrorEquals":["States.ALL"],"Next":"FlowNotifyFailure"}],"Type":"Task","TimeoutSeconds":172800,"Arguments":{"FunctionName":"",
+              ":states:::events:putEvents"},"CoolOff":{"Type":"Wait","Seconds":300,"Next":"Ship"},"Approval":{"Next":"CoolOff","Retry":[{"ErrorEquals":["States.TaskFailed","Lambda.ServiceException","Lambda.TooManyRequestsException","Lambda.SdkClientException"],"IntervalSeconds":2,"MaxAttempts":3,"BackoffRate":2,"JitterStrategy":"FULL"}],"Catch":[{"ErrorEquals":["States.ALL"],"Next":"FlowCaptureFailure"}],"Type":"Task","TimeoutSeconds":172800,"Arguments":{"FunctionName":"",
               {
                 "Fn::GetAtt": [
                   "Notify29C25B1B",
@@ -284,7 +284,7 @@ exports[`README example synthesises 1`] = `
               {
                 "Ref": "AWS::Partition",
               },
-              ":states:::lambda:invoke.waitForTaskToken"},"FlowNotifyFailure":{"Next":"FlowFailed","Type":"Task","Arguments":{"TopicArn":"",
+              ":states:::lambda:invoke.waitForTaskToken"},"FlowCaptureFailure":{"Type":"Pass","Next":"FlowNotifyFailure","Assign":{"failure":"{% $states.input %}"}},"FlowNotifyFailure":{"Next":"FlowFailed","Catch":[{"ErrorEquals":["States.ALL"],"Next":"FlowFailedAlertError"}],"Type":"Task","Arguments":{"TopicArn":"",
               {
                 "Ref": "Alerts91F83244",
               },
@@ -292,7 +292,7 @@ exports[`README example synthesises 1`] = `
               {
                 "Ref": "AWS::Partition",
               },
-              ":states:::sns:publish"},"FlowFailed":{"Type":"Fail","Error":"{% $states.input.Error %}","Cause":"{% $states.input.Cause %}"},"Failed":{"Type":"Fail","Error":"OrderFailed"}},"QueryLanguage":"JSONata"}",
+              ":states:::sns:publish"},"FlowFailed":{"Type":"Fail","Error":"{% $states.input.Error %}","Cause":"{% $states.input.Cause %}"},"FlowFailedAlertError":{"Type":"Fail","Error":"{% $failure.Error %}","Cause":"{% $failure.Cause %}"},"Failed":{"Type":"Fail","Error":"OrderFailed"}},"QueryLanguage":"JSONata"}",
             ],
           ],
         },

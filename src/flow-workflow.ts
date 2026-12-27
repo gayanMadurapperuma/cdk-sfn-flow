@@ -19,7 +19,9 @@ import {
   configureLogging,
   createAlarms,
   createGlobalCatch,
+  GLOBAL_CATCH_CAPTURE,
   GLOBAL_CATCH_FAIL,
+  GLOBAL_CATCH_FAIL_ORIGINAL,
   GLOBAL_CATCH_NOTIFY,
   LoggingConfig,
 } from "./observability";
@@ -143,7 +145,7 @@ export class FlowWorkflow extends Construct {
     const states = new Construct(this, "States");
     const topLevelCatches =
       defaults.catchErrors ??
-      (props.alarms?.topic ? [{ next: GLOBAL_CATCH_NOTIFY }] : undefined);
+      (props.alarms?.topic ? [{ next: GLOBAL_CATCH_CAPTURE }] : undefined);
     const resolver = new FlowResolver(states, {
       workflowType: this.workflowType,
       defaults,
@@ -153,7 +155,12 @@ export class FlowWorkflow extends Construct {
 
     const result = validateWorkflow(props.steps ?? [], {
       context: resolver.context,
-      reservedIds: [GLOBAL_CATCH_NOTIFY, GLOBAL_CATCH_FAIL],
+      reservedIds: [
+        GLOBAL_CATCH_CAPTURE,
+        GLOBAL_CATCH_NOTIFY,
+        GLOBAL_CATCH_FAIL,
+        GLOBAL_CATCH_FAIL_ORIGINAL,
+      ],
       topLevelCatchTargets: (defaults.catchErrors ?? []).map((c, i) => ({
         target: c.next,
         field: `defaults.catchErrors[${i}].next`,
@@ -183,7 +190,7 @@ export class FlowWorkflow extends Construct {
 
     if (defaults.catchErrors === undefined && props.alarms?.topic) {
       resolver.addTarget(
-        GLOBAL_CATCH_NOTIFY,
+        GLOBAL_CATCH_CAPTURE,
         createGlobalCatch(states, props.alarms.topic, this.workflowName),
       );
     }
