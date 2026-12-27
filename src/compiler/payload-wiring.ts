@@ -8,6 +8,7 @@ import { TaskPattern } from "../invoke/task-pattern";
 import { readsStateInput } from "../jsonata";
 import type { ChoiceBuilder } from "../steps/choice";
 import type { MapBuilder } from "../steps/map";
+import type { ParallelBuilder } from "../steps/parallel";
 import type { PassBuilder } from "../steps/pass";
 import type { Step } from "../steps/step";
 import { StepType } from "../steps/step-type";
@@ -150,8 +151,52 @@ function offloadingSources(
   return sources;
 }
 
+/** `keepInline` fields of a Lambda task, or none for other steps. */
+function keepInlineOf(step: Step): string[] {
+  return step.type === StepType.TASK
+    ? [...((step._builder as TaskBuilder).props.keepInline ?? [])]
+    : [];
+}
+
+/**
+ * Paths of `step`'s output that stay inline, as dotted names: `score` for a Lambda task,
+ * `pricing.total` for a branch of a parallel whose last step keeps `total`. Anything the
+ * construct cannot place exactly (a parallel with its own output, a map) yields no paths.
+ */
+function keptPaths(step: Step): string[] {
+  if (step.type === StepType.TASK) return keepInlineOf(step);
+  if (step.type === StepType.PARALLEL) {
+    const props = (step._builder as ParallelBuilder).props;
+    if (props.output !== undefined) return [];
+    return step._builder.children().flatMap((branch) => {
+      const last = branch.steps[branch.steps.length - 1];
+      return last ? keepInlineOf(last).map((f) => `${branch.name}.${f}`) : [];
+    });
+  }
+  return [];
+}
+
+/** True when the dotted `kept` path covers a read of `path` (equal, or a parent). */
+function covers(path: string[], kept: string[]): boolean {
+  const text = path.join(".");
+  return kept.some((k) => text === k || text.startsWith(`${k}.`));
+}
+
+/** The reads of one expression, as dotted paths: `warn` are not covered by any kept field, `info` only on some paths. */
+interface Reads {
+  readonly warn: string[];
+  readonly info: string[];
+  /** The expression reads the whole `$states.input` rather than fields of it. */
+  readonly whole: boolean;
+}
+
 /**
  * Warnings for states that read data a previous Lambda may have offloaded to S3 (spec 5.5).
+ *
+ * A read is a warning when the field is not kept inline on any path (the same check as
+ * before). A read that is covered only by a field kept on another branch, or on only some
+ * of the paths that reach the state, is reported as info, so builds with `--strict` do not
+ * start to fail.
  */
 export function analyzePayload(
   steps: Step[],
@@ -165,25 +210,55 @@ export function analyzePayload(
     for (const step of scope.steps) {
       const offloaders = offloadingSources(step.id, preds);
       if (offloaders.length === 0) continue;
-      const kept = new Set(offloaders.flatMap((p) => [...keptFields(p)]));
-      const uncovered = (expression: string | undefined): string[] =>
-        expression === undefined
-          ? []
-          : inputPaths(expression)
-              .filter((path) => !path.some((segment) => kept.has(segment)))
-              .map((path) => path.join("."));
+      const legacyKept = new Set(offloaders.flatMap((p) => [...keptFields(p)]));
+      const keptByOffloader = offloaders.map((p) => keptPaths(p));
+      const reads = (expression: string | undefined): Reads => {
+        const result = { warn: [] as string[], info: [] as string[] };
+        if (expression === undefined) return { ...result, whole: false };
+        const paths = inputPaths(expression);
+        for (const path of paths) {
+          const text = path.join(".");
+          if (!path.some((segment) => legacyKept.has(segment))) {
+            result.warn.push(text);
+          } else if (!keptByOffloader.every((kept) => covers(path, kept))) {
+            result.info.push(text);
+          }
+        }
+        return {
+          warn: [...new Set(result.warn)],
+          info: [...new Set(result.info)],
+          whole: readsStateInput(expression) && paths.length === 0,
+        };
+      };
       const path = [...scope.path, step.id].join(" > ");
       const from = offloaders.map((p) => p.id).join(", ");
+      const push = (
+        rule: string,
+        severity: "warning" | "info",
+        message: string,
+      ) => warnings.push({ rule, severity, message: `${path}: ${message}` });
 
       if (step.type === StepType.CHOICE) {
-        const fields = (step._builder as ChoiceBuilder).props.branches.flatMap(
-          (b) => uncovered(b.when),
+        const reading = (step._builder as ChoiceBuilder).props.branches.map(
+          (b) => reads(b.when),
         );
-        if (fields.length > 0) {
-          warnings.push({
-            rule: "ChoiceReadsOffloadedInput",
-            message: `${path}: reads $states.input.${[...new Set(fields)].join(", $states.input.")} after ${from}, whose output may be offloaded to S3; add the field to 'keepInline' on ${from}`,
-          });
+        const warn = [...new Set(reading.flatMap((r) => r.warn))];
+        const info = [...new Set(reading.flatMap((r) => r.info))].filter(
+          (f) => !warn.includes(f),
+        );
+        if (warn.length > 0) {
+          push(
+            "ChoiceReadsOffloadedInput",
+            "warning",
+            `reads $states.input.${warn.join(", $states.input.")} after ${from}, whose output may be offloaded to S3; add the field to 'keepInline' on ${from}`,
+          );
+        }
+        if (info.length > 0) {
+          push(
+            "ChoiceReadsOffloadedInput",
+            "info",
+            `reads $states.input.${info.join(", $states.input.")} after ${from}; the field is kept inline on only some paths to this state, so check 'keepInline' on ${from}`,
+          );
         }
       } else if (
         step.type === StepType.TASK &&
@@ -192,30 +267,38 @@ export function analyzePayload(
         const task = step._builder as TaskBuilder;
         const target = task.props.invoke._target;
         if (target.lambdaFunction) continue;
-        const reads = Object.values(target.expressions).some(
-          (e) =>
-            readsStateInput(e) &&
-            (inputPaths(e).length === 0 || uncovered(e).length > 0),
-        );
-        if (reads) {
-          warnings.push({
-            rule: "NonLambdaReadsOffloadedInput",
-            message: `${path}: ${target.name} cannot resolve S3 references but reads $states.input after ${from}; keep the fields inline with 'keepInline' or pass them via 'assign' variables`,
-          });
+        const results = Object.values(target.expressions).map((e) => reads(e));
+        if (results.some((r) => r.whole || r.warn.length > 0)) {
+          push(
+            "NonLambdaReadsOffloadedInput",
+            "warning",
+            `${target.name} cannot resolve S3 references but reads $states.input after ${from}; keep the fields inline with 'keepInline' or pass them via 'assign' variables`,
+          );
+        } else if (results.some((r) => r.info.length > 0)) {
+          push(
+            "NonLambdaReadsOffloadedInput",
+            "info",
+            `${target.name} reads $states.input after ${from}; the field is kept inline on only some paths to this state, so check 'keepInline' on ${from}`,
+          );
         }
       } else if (step.type === StepType.MAP) {
         const map = step._builder as MapBuilder;
         const items = map.itemsExpression;
-        if (
-          !map.distributed &&
-          items !== undefined &&
-          readsStateInput(items) &&
-          (inputPaths(items).length === 0 || uncovered(items).length > 0)
-        ) {
-          warnings.push({
-            rule: "InlineMapOverOffloadedItems",
-            message: `${path}: iterates over $states.input after ${from}, whose output may be offloaded to S3; use MapItems.fromS3 or keep the array inline with 'keepInline'`,
-          });
+        if (!map.distributed && items !== undefined && readsStateInput(items)) {
+          const r = reads(items);
+          if (r.whole || r.warn.length > 0) {
+            push(
+              "InlineMapOverOffloadedItems",
+              "warning",
+              `iterates over $states.input after ${from}, whose output may be offloaded to S3; use MapItems.fromS3 or keep the array inline with 'keepInline'`,
+            );
+          } else if (r.info.length > 0) {
+            push(
+              "InlineMapOverOffloadedItems",
+              "info",
+              `iterates over $states.input after ${from}; the array is kept inline on only some paths to this state, so check 'keepInline' on ${from}`,
+            );
+          }
         }
       }
     }
