@@ -3531,6 +3531,52 @@ Write results to the payload bucket.
 
 ---
 
+### RetryPresets <a name="RetryPresets" id="cdk-sfn-flow.RetryPresets"></a>
+
+Retry errors for Lambda tasks that only retry errors raised by Lambda itself.
+
+Use them as
+`retry: { errors: RetryPresets.lambdaTransient }` when the function is not idempotent or
+when a failure after its side effects must not run again. They do not include
+`States.TaskFailed`, which also matches errors the function raised after doing its work.
+See https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html
+
+#### Initializers <a name="Initializers" id="cdk-sfn-flow.RetryPresets.Initializer"></a>
+
+```typescript
+import { RetryPresets } from 'cdk-sfn-flow'
+
+new RetryPresets()
+```
+
+| **Name** | **Type** | **Description** |
+| --- | --- | --- |
+
+---
+
+
+
+
+#### Constants <a name="Constants" id="Constants"></a>
+
+| **Name** | **Type** | **Description** |
+| --- | --- | --- |
+| <code><a href="#cdk-sfn-flow.RetryPresets.property.lambdaTransient">lambdaTransient</a></code> | <code>string[]</code> | Lambda service, SDK and throttling errors. |
+
+---
+
+##### `lambdaTransient`<sup>Required</sup> <a name="lambdaTransient" id="cdk-sfn-flow.RetryPresets.property.lambdaTransient"></a>
+
+```typescript
+public readonly lambdaTransient: string[];
+```
+
+- *Type:* string[]
+
+Lambda service, SDK and throttling errors.
+
+---
+
 ### Step <a name="Step" id="cdk-sfn-flow.Step"></a>
 
 A step of a `FlowWorkflow`.
