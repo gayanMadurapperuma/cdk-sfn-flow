@@ -15,9 +15,20 @@
     {
       "id": "GHSA-g3hv-75wg-m249",
       "package": "minimatch",
-      "reason": "Fixed in 11.0.1, but eslint and eslint-plugin-import require an older major and aws-cdk-lib bundles its own copy, which overrides cannot reach. Patterns come only from our own config and CDK apps at synth time, never from untrusted input. The vulnerable path needs optimizationLevel >= 2; minimatch defaults to 1 and aws-cdk-lib/core/lib never sets it. Allowed in production because aws-cdk-lib (still ^10.2.6 in 2.277.0) is a production dependency of examples/order-flow. Remove once aws-cdk-lib ships minimatch >= 11.0.1 and the dev tools adopt a patched version.",
-      "added": "2026-11-03",
-      "allowProd": true
+      "reason": "Dev only. Fixed in 11.0.1 for production: examples/order-flow uses aws-cdk-lib 2.279.0, which bundles a patched copy. The remaining copies are dev-only: eslint's tooling needs minimatch 3, and the copy bundled in the root devDependency aws-cdk-lib 2.273.0 is covered by GHSA-c859 above. Patterns come only from this repository's configuration. Remove once eslint's tooling adopts a patched minimatch and the root devDependency moves to aws-cdk-lib 2.279.0.",
+      "added": "2026-11-03"
+    },
+    {
+      "id": "GHSA-c859-jr93-m5j4",
+      "package": "minimatch",
+      "reason": "Dev only. A copy is bundled inside aws-cdk-lib 2.273.0 and projen 0.104.8, the devDependencies of this repository, which cannot be overridden. Projen sets the devDependency from cdkVersion, so the patched aws-cdk-lib 2.279.0 cannot be adopted here yet. Nothing in this repository calls minimatch.escape(). Remove once the root devDependency moves to aws-cdk-lib 2.279.0 or later.",
+      "added": "2026-12-27"
+    },
+    {
+      "id": "GHSA-rfgr-cjwv-66j6",
+      "package": "semver",
+      "reason": "Dev only. Bundled inside projen 0.104.8 and aws-cdk-lib 2.273.0 (devDependencies), which cannot be overridden. The patched projen release (0.105) is a breaking major, so it is a separate change. The semver ranges parsed here come only from this repository's package.json files, never from untrusted input. Remove once projen 0.105 is adopted.",
+      "added": "2026-12-27"
     }
   ]
 }
