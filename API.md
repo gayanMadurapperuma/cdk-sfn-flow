@@ -1961,6 +1961,7 @@ const payloadConfig: PayloadConfig = { ... }
 | **Name** | **Type** | **Description** |
 | --- | --- | --- |
 | <code><a href="#cdk-sfn-flow.PayloadConfig.property.bucket">bucket</a></code> | <code>aws-cdk-lib.aws_s3.IBucket</code> | Use an existing bucket instead of creating one. |
+| <code><a href="#cdk-sfn-flow.PayloadConfig.property.restrictBuckets">restrictBuckets</a></code> | <code>boolean</code> | Trust only this workflow's payload bucket. |
 | <code><a href="#cdk-sfn-flow.PayloadConfig.property.retentionDays">retentionDays</a></code> | <code>number</code> | Days before offloaded payloads expire (generated bucket only). |
 | <code><a href="#cdk-sfn-flow.PayloadConfig.property.strategy">strategy</a></code> | <code><a href="#cdk-sfn-flow.PayloadStrategy">PayloadStrategy</a></code> | The strategy. |
 | <code><a href="#cdk-sfn-flow.PayloadConfig.property.thresholdKb">thresholdKb</a></code> | <code>number</code> | Offload threshold for `AUTO`, in KB of serialized JSON. |
@@ -1979,6 +1980,24 @@ public readonly bucket: IBucket;
 Use an existing bucket instead of creating one.
 
 Its lifecycle rules are not changed.
+
+---
+
+##### `restrictBuckets`<sup>Optional</sup> <a name="restrictBuckets" id="cdk-sfn-flow.PayloadConfig.property.restrictBuckets"></a>
+
+```typescript
+public readonly restrictBuckets: boolean;
+```
+
+- *Type:* boolean
+- *Default:* false
+
+Trust only this workflow's payload bucket.
+
+The Lambda runtime then refuses any other
+bucket named in an input envelope or a reference, so a caller that invokes the function
+directly cannot make it read or write another bucket. Needs `cdk-sfn-flow-runtime`
+0.2.1 or later; older runtimes ignore the setting.
 
 ---
 
