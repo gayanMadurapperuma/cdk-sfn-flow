@@ -62,14 +62,23 @@ const project = new awscdk.AwsCdkConstructLibrary({
 
   // Releases are tag-driven (see the "release" workflow below), not on every push to main.
   release: false,
-  // Build PRs and every push to main (the README badge tracks main).
+  // Build PRs and every push to main and dev (the README badge tracks main).
   buildWorkflowOptions: {
     workflowTriggers: {
       pullRequest: {},
       workflowDispatch: {},
-      push: { branches: ["main"] },
+      push: { branches: ["main", "dev"] },
     },
   },
+
+  // Integration branch: feature PRs merge into dev, and dev merges into main to release.
+  // The nightly dependency-upgrade PRs target dev too.
+  depsUpgradeOptions: {
+    workflowOptions: { branches: ["dev"] },
+  },
+
+  // Check the public API against the last published version on every build (jsii-diff).
+  compat: true,
 
   // Tests parse every generated JSONata expression with the reference implementation.
   devDeps: ["jsonata@^2"],
@@ -105,9 +114,19 @@ if (releaseVersion) {
 // js-yaml@3 (via jest coverage tooling) pulls in argparse@1 -> sprintf-js, which has an
 // unpatched advisory. load-nyc-config only calls `load`, which js-yaml@4 still provides.
 // jest and test-exclude still ask for glob versions affected by GHSA-3g3m-2fjr-6pw4.
+// Pins patched releases inside each package's current major. Nested keys only touch the named parent,
+// so semver 7 is not forced onto eslint-plugin-import's semver 6, and minimatch 10 (no patched 10.x
+// exists) moves to 11 for its parents only. Copies bundled inside aws-cdk-lib and projen cannot be
+// overridden; those are allow-listed in .audit-allowlist.json with reasons.
 const auditOverrides = {
   "@istanbuljs/load-nyc-config": { "js-yaml": "^4.1.0" },
-  glob: "^14.0.2",
+  glob: "^14.0.9",
+  "cross-spawn": "^7.1.2",
+  semver: "^7.8.6",
+  "eslint-plugin-import": { semver: "^6.3.2" },
+  "node-exports-info": { semver: "^6.3.2" },
+  "test-exclude": { minimatch: "^11.0.28" },
+  "@typescript-eslint/typescript-estree": { minimatch: "^11.0.28" },
 };
 project.package.addField("overrides", auditOverrides);
 

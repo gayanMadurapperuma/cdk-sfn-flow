@@ -69,7 +69,21 @@
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "^4.1.0"
     },
-    "glob": "^14.0.2"
+    "glob": "^14.0.9",
+    "cross-spawn": "^7.1.2",
+    "semver": "^7.8.6",
+    "eslint-plugin-import": {
+      "semver": "^6.3.2"
+    },
+    "node-exports-info": {
+      "semver": "^6.3.2"
+    },
+    "test-exclude": {
+      "minimatch": "^11.0.28"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.28"
+    }
   },
   "keywords": [
     "aws",
