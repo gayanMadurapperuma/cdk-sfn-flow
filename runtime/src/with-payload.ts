@@ -9,6 +9,14 @@ export const ENV_PAYLOAD_BUCKET = "FLOW_PAYLOAD_BUCKET";
 export const ENV_PAYLOAD_MODE = "FLOW_PAYLOAD_MODE";
 export const ENV_PAYLOAD_THRESHOLD_KB = "FLOW_PAYLOAD_THRESHOLD_KB";
 export const ENV_PAYLOAD_PREFIX = "FLOW_PAYLOAD_PREFIX";
+/**
+ * Comma-separated buckets this function trusts. Set by the construct from deploy-time
+ * configuration (`payload.restrictBuckets`), so a caller cannot change it. When it is set,
+ * the envelope's bucket must be on the list and references must be under `flow/`.
+ */
+export const ENV_PAYLOAD_ALLOWED_BUCKETS = "FLOW_PAYLOAD_ALLOWED_BUCKETS";
+/** The key prefix trusted references and outputs must be under in pinned mode. */
+export const PINNED_PREFIX = "flow/";
 
 /**
  * A Lambda-style async handler.
@@ -80,6 +88,18 @@ function parseThreshold(value: unknown, source: string): number {
   return threshold;
 }
 
+/** The buckets pinned by deploy-time configuration, or undefined when none are pinned. */
+export function pinnedBuckets(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] | undefined {
+  const value = env[ENV_PAYLOAD_ALLOWED_BUCKETS];
+  if (value === undefined) return undefined;
+  return value
+    .split(",")
+    .map((bucket) => bucket.trim())
+    .filter((bucket) => bucket.length > 0);
+}
+
 /** Reads `FLOW_PAYLOAD_*`. Returns undefined when no payload strategy is configured. */
 export function payloadSettings(
   env: NodeJS.ProcessEnv = process.env,
@@ -105,6 +125,27 @@ export function payloadSettings(
 export function flowSettings(
   flow: FlowContext,
   env: NodeJS.ProcessEnv = process.env,
+): PayloadSettings | undefined {
+  const settings = envelopeSettings(flow, env);
+  const pinned = pinnedBuckets(env);
+  if (settings && pinned) {
+    if (!pinned.includes(settings.bucket)) {
+      throw new Error(
+        `cdk-sfn-flow-runtime: refusing the payload bucket '${settings.bucket}': it is not in ${ENV_PAYLOAD_ALLOWED_BUCKETS}`,
+      );
+    }
+    if (!settings.prefix.startsWith(PINNED_PREFIX)) {
+      throw new Error(
+        `cdk-sfn-flow-runtime: refusing the payload prefix '${settings.prefix}': it must start with '${PINNED_PREFIX}'`,
+      );
+    }
+  }
+  return settings;
+}
+
+function envelopeSettings(
+  flow: FlowContext,
+  env: NodeJS.ProcessEnv,
 ): PayloadSettings | undefined {
   if (!flow.bucket || !flow.mode) {
     const fromEnv = payloadSettings(env);
@@ -135,6 +176,15 @@ function rootPrefix(prefix: string): string {
   return `${prefix.split("/")[0]}/`;
 }
 
+/** The key prefixes references may use: `flow/` when pinned, otherwise the envelope's root. */
+function referencePrefixes(
+  settings: PayloadSettings | undefined,
+  env: NodeJS.ProcessEnv,
+): string[] | undefined {
+  if (pinnedBuckets(env)) return [PINNED_PREFIX];
+  return settings ? [rootPrefix(settings.prefix)] : undefined;
+}
+
 /**
  * Resolves the input of an invocation: unwraps the envelope and resolves references.
  * Only references into the workflow's payload bucket (under the payload root prefix)
@@ -149,13 +199,15 @@ export async function resolveInput(
     return { input: event };
   }
   const settings = flowSettings(event.$flow);
+  const pinned = pinnedBuckets();
   const input = await resolveRefs(event.data, {
     client: options.client,
+    // Pinned buckets come from deploy-time configuration, so they replace the envelope's.
     allowedBuckets: [
-      ...(settings ? [settings.bucket] : []),
+      ...(pinned ?? (settings ? [settings.bucket] : [])),
       ...(options.allowedBuckets ?? []),
     ],
-    allowedKeyPrefixes: settings ? [rootPrefix(settings.prefix)] : undefined,
+    allowedKeyPrefixes: referencePrefixes(settings, process.env),
   });
   return { input, flow: event.$flow };
 }
