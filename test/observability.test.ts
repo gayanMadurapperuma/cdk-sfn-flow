@@ -77,11 +77,11 @@ describe("global catch", () => {
       ],
     }));
     expect(asl.States.A.Catch).toEqual([
-      { ErrorEquals: ["States.ALL"], Next: "FlowNotifyFailure" },
+      { ErrorEquals: ["States.ALL"], Next: "FlowCaptureFailure" },
     ]);
     expect(asl.States.B.Catch).toBeUndefined();
     expect(asl.States.P.Catch).toEqual([
-      { ErrorEquals: ["States.ALL"], Next: "FlowNotifyFailure" },
+      { ErrorEquals: ["States.ALL"], Next: "FlowCaptureFailure" },
     ]);
     expect(asl.States.P.Branches[0].States.C.Catch).toBeUndefined();
     expect(asl.States.FlowNotifyFailure).toMatchObject({
