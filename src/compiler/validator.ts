@@ -13,6 +13,8 @@ export interface ValidationWarning {
   /** Stable rule id, used as the annotation id. */
   readonly rule: string;
   readonly message: string;
+  /** `info` for findings that do not mean the build is wrong. Defaults to `warning`. */
+  readonly severity?: "warning" | "info";
 }
 
 /** The result of validating a workflow. */

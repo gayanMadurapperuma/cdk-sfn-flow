@@ -175,10 +175,17 @@ export class FlowWorkflow extends Construct {
       }),
     ];
     for (const warning of warnings) {
-      Annotations.of(this).addWarningV2(
-        `cdk-sfn-flow:${warning.rule}`,
-        warning.message,
-      );
+      if (warning.severity === "info") {
+        Annotations.of(this).addInfoV2(
+          `cdk-sfn-flow:${warning.rule}`,
+          warning.message,
+        );
+      } else {
+        Annotations.of(this).addWarningV2(
+          `cdk-sfn-flow:${warning.rule}`,
+          warning.message,
+        );
+      }
     }
 
     if (defaults.catchErrors === undefined && props.alarms?.topic) {

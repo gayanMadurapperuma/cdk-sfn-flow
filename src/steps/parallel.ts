@@ -53,7 +53,7 @@ export class ParallelBuilder implements StepBuilder {
   public readonly next?: string;
   public readonly resilience: Resilience;
 
-  constructor(private readonly props: ParallelStepProps) {
+  constructor(public readonly props: ParallelStepProps) {
     this.next = props.next;
     this.resilience = props;
   }
