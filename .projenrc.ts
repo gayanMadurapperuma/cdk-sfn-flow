@@ -34,25 +34,10 @@ const project = new awscdk.AwsCdkConstructLibrary({
   prettier: true,
   eslint: true,
 
-  // Accept the standard Conventional Commits types in PR titles (projen defaults to feat/fix/chore).
+  // The PR title check is written below, because projen's version runs on pull_request_target,
+  // which GitHub blocks by default on public repositories.
   githubOptions: {
-    pullRequestLintOptions: {
-      semanticTitleOptions: {
-        types: [
-          "feat",
-          "fix",
-          "docs",
-          "style",
-          "refactor",
-          "perf",
-          "test",
-          "build",
-          "ci",
-          "chore",
-          "revert",
-        ],
-      },
-    },
+    pullRequestLint: false,
   },
 
   publishToPypi: {
@@ -203,6 +188,53 @@ project.testTask.spawn(
 // cdk-sfn-flow-runtime on npm (a maintainer approves them with 2FA on npmjs.com),
 // publish cdk-sfn-flow to PyPI when the PYPI_TOKEN secret is set, then create a
 // GitHub release.
+// PR title check (Conventional Commits). It runs on pull_request, not pull_request_target: GitHub
+// blocks pull_request_target by default on public repositories, which left the check unstarted.
+// It only reads the title and needs no secrets, so it works for fork PRs too.
+const prTitleTypes = [
+  "feat",
+  "fix",
+  "docs",
+  "style",
+  "refactor",
+  "perf",
+  "test",
+  "build",
+  "ci",
+  "chore",
+  "revert",
+];
+const lintWorkflow = project.github?.addWorkflow("pull-request-lint");
+lintWorkflow?.on({
+  pullRequest: {
+    types: [
+      "labeled",
+      "opened",
+      "synchronize",
+      "reopened",
+      "ready_for_review",
+      "edited",
+    ],
+  },
+  mergeGroup: {},
+});
+lintWorkflow?.addJobs({
+  validate: {
+    name: "Validate PR title",
+    runsOn: ["ubuntu-latest"],
+    if: "github.event_name == 'pull_request'",
+    permissions: { pullRequests: github.workflows.JobPermission.READ },
+    steps: [
+      {
+        id: "validate-pr-title",
+        uses: "amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50",
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" },
+        with: { types: prTitleTypes.join("\n"), requireScope: false },
+      },
+    ],
+  },
+});
+
 const releaseWorkflow = project.github?.addWorkflow("release");
 releaseWorkflow?.on({ push: { tags: ["v*.*.*"] } });
 releaseWorkflow?.addJobs({

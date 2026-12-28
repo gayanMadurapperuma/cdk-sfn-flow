@@ -3,7 +3,6 @@
 !/.projen/tasks.json
 !/.projen/deps.json
 !/.projen/files.json
-!/.github/workflows/pull-request-lint.yml
 !/package.json
 !/LICENSE
 !/.npmignore
@@ -51,5 +50,6 @@ junit.xml
 !/projenrc/tsconfig.json
 .jsii
 !/API.md
+!/.github/workflows/pull-request-lint.yml
 !/.github/workflows/release.yml
 !/.projenrc.ts

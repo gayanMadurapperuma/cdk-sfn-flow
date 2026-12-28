@@ -1961,7 +1961,6 @@ const payloadConfig: PayloadConfig = { ... }
 | **Name** | **Type** | **Description** |
 | --- | --- | --- |
 | <code><a href="#cdk-sfn-flow.PayloadConfig.property.bucket">bucket</a></code> | <code>aws-cdk-lib.aws_s3.IBucket</code> | Use an existing bucket instead of creating one. |
-| <code><a href="#cdk-sfn-flow.PayloadConfig.property.restrictBuckets">restrictBuckets</a></code> | <code>boolean</code> | Trust only this workflow's payload bucket. |
 | <code><a href="#cdk-sfn-flow.PayloadConfig.property.retentionDays">retentionDays</a></code> | <code>number</code> | Days before offloaded payloads expire (generated bucket only). |
 | <code><a href="#cdk-sfn-flow.PayloadConfig.property.strategy">strategy</a></code> | <code><a href="#cdk-sfn-flow.PayloadStrategy">PayloadStrategy</a></code> | The strategy. |
 | <code><a href="#cdk-sfn-flow.PayloadConfig.property.thresholdKb">thresholdKb</a></code> | <code>number</code> | Offload threshold for `AUTO`, in KB of serialized JSON. |
@@ -1980,24 +1979,6 @@ public readonly bucket: IBucket;
 Use an existing bucket instead of creating one.
 
 Its lifecycle rules are not changed.
-
----
-
-##### `restrictBuckets`<sup>Optional</sup> <a name="restrictBuckets" id="cdk-sfn-flow.PayloadConfig.property.restrictBuckets"></a>
-
-```typescript
-public readonly restrictBuckets: boolean;
-```
-
-- *Type:* boolean
-- *Default:* false
-
-Trust only this workflow's payload bucket.
-
-The Lambda runtime then refuses any other
-bucket named in an input envelope or a reference, so a caller that invokes the function
-directly cannot make it read or write another bucket. Needs `cdk-sfn-flow-runtime`
-0.2.1 or later; older runtimes ignore the setting.
 
 ---
 
@@ -3547,52 +3528,6 @@ public readonly S3: MapResults;
 - *Type:* <a href="#cdk-sfn-flow.MapResults">MapResults</a>
 
 Write results to the payload bucket.
-
----
-
-### RetryPresets <a name="RetryPresets" id="cdk-sfn-flow.RetryPresets"></a>
-
-Retry errors for Lambda tasks that only retry errors raised by Lambda itself.
-
-Use them as
-`retry: { errors: RetryPresets.lambdaTransient }` when the function is not idempotent or
-when a failure after its side effects must not run again. They do not include
-`States.TaskFailed`, which also matches errors the function raised after doing its work.
-See https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html
-
-#### Initializers <a name="Initializers" id="cdk-sfn-flow.RetryPresets.Initializer"></a>
-
-```typescript
-import { RetryPresets } from 'cdk-sfn-flow'
-
-new RetryPresets()
-```
-
-| **Name** | **Type** | **Description** |
-| --- | --- | --- |
-
----
-
-
-
-
-#### Constants <a name="Constants" id="Constants"></a>
-
-| **Name** | **Type** | **Description** |
-| --- | --- | --- |
-| <code><a href="#cdk-sfn-flow.RetryPresets.property.lambdaTransient">lambdaTransient</a></code> | <code>string[]</code> | Lambda service, SDK and throttling errors. |
-
----
-
-##### `lambdaTransient`<sup>Required</sup> <a name="lambdaTransient" id="cdk-sfn-flow.RetryPresets.property.lambdaTransient"></a>
-
-```typescript
-public readonly lambdaTransient: string[];
-```
-
-- *Type:* string[]
-
-Lambda service, SDK and throttling errors.
 
 ---
 
