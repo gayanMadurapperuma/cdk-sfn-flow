@@ -3,7 +3,7 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 import { newStack } from "./util";
 import { PayloadStrategy } from "../src";
-import { PayloadStore } from "../src/compiler/payload";
+import { payloadEnvironment, PayloadStore } from "../src/compiler/payload";
 
 describe("PayloadStore", () => {
   test("defaults to INLINE and creates no bucket until asked", () => {
@@ -62,5 +62,25 @@ describe("PayloadStore", () => {
     expect(store.existingBucket).toBe(bucket);
     expect(store.bucket()).toBe(bucket);
     Template.fromStack(stack).resourceCountIs("AWS::S3::Bucket", 1);
+  });
+
+  test("restrictBuckets is off by default and pins the bucket in the environment when set", () => {
+    const stack = newStack();
+    const plain = new PayloadStore(new Construct(stack, "Plain"), "orders", {
+      strategy: PayloadStrategy.S3,
+    });
+    expect(plain.restrictBuckets).toBe(false);
+    expect(payloadEnvironment(plain)).not.toHaveProperty(
+      "FLOW_PAYLOAD_ALLOWED_BUCKETS",
+    );
+
+    const pinned = new PayloadStore(new Construct(stack, "Pinned"), "orders", {
+      strategy: PayloadStrategy.S3,
+      restrictBuckets: true,
+    });
+    expect(pinned.restrictBuckets).toBe(true);
+    expect(payloadEnvironment(pinned).FLOW_PAYLOAD_ALLOWED_BUCKETS).toBe(
+      pinned.bucket().bucketName,
+    );
   });
 });

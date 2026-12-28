@@ -74,3 +74,11 @@ export function warningsFor(stack: Stack, rule: string): string[] {
     w.includes(`[ack: cdk-sfn-flow:${rule}]`),
   );
 }
+
+/** Info messages matching a rule id. */
+export function infosFor(stack: Stack, rule: string): string[] {
+  return Annotations.fromStack(stack)
+    .findInfo("*", Match.anyValue())
+    .map((i) => String(i.entry.data))
+    .filter((w) => w.includes(`[ack: cdk-sfn-flow:${rule}]`));
+}

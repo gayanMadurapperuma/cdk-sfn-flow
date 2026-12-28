@@ -120,6 +120,28 @@ async function load(ref: FlowRef, client: S3Client): Promise<unknown> {
 }
 
 /**
+ * Keeps the callback token of a reference on the payload it resolved to. The token is
+ * merged next to `$flowRef` by the workflow, so it is not part of the stored payload and
+ * would be lost otherwise. The token always wins over a stored field with the same name.
+ */
+function carryTaskToken(ref: FlowRef, resolved: unknown): unknown {
+  const token = ref.taskToken;
+  if (typeof token !== "string") return resolved;
+  if (
+    typeof resolved === "object" &&
+    resolved !== null &&
+    !Array.isArray(resolved)
+  ) {
+    return { ...resolved, taskToken: token };
+  }
+  // The task would otherwise wait until its timeout. The token is never logged.
+  console.warn(
+    "cdk-sfn-flow-runtime: a callback task's input resolved to an array or a primitive, so its task token could not be attached. Wrap the callback input with the task's 'input' option.",
+  );
+  return resolved;
+}
+
+/**
  * Recursively replaces every `$flowRef` object in `value` (including inside
  * Parallel-merged objects and Map result arrays) with the payload it points to.
  * References outside `allowedBuckets` / `allowedKeyPrefixes` are rejected.
@@ -131,25 +153,37 @@ export async function resolveRefs<T = unknown>(
   const client = s3(options.client);
   const envBucket = process.env.FLOW_PAYLOAD_BUCKET;
   const buckets = options.allowedBuckets ?? (envBucket ? [envBucket] : []);
-  const visit = async (node: unknown): Promise<unknown> => {
+  // `chain` holds the references followed on the way to `node`. Siblings may point at the
+  // same object, but a path that comes back to one of its own references is a cycle.
+  const visit = async (
+    node: unknown,
+    chain: readonly string[],
+  ): Promise<unknown> => {
     if (isFlowRef(node)) {
       assertTrusted(node, buckets, options.allowedKeyPrefixes);
-      return visit(await load(node, client));
+      const id = `${node.$flowRef.bucket}/${node.$flowRef.key}`;
+      if (chain.includes(id)) {
+        throw new Error(
+          `cdk-sfn-flow-runtime: reference cycle: s3://${id} refers back to itself`,
+        );
+      }
+      const loaded = await load(node, client);
+      return carryTaskToken(node, await visit(loaded, [...chain, id]));
     }
     if (Array.isArray(node)) {
-      return Promise.all(node.map(visit));
+      return Promise.all(node.map((item) => visit(item, chain)));
     }
     if (typeof node === "object" && node !== null) {
       const entries = await Promise.all(
         Object.entries(node).map(
-          async ([k, v]) => [k, await visit(v)] as const,
+          async ([k, v]) => [k, await visit(v, chain)] as const,
         ),
       );
       return Object.fromEntries(entries);
     }
     return node;
   };
-  return (await visit(value)) as T;
+  return (await visit(value, [])) as T;
 }
 
 /** Picks `fields` from an object value. */

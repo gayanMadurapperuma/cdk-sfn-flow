@@ -42,3 +42,4 @@ export {
   S3ItemFormat,
 } from "./steps/map";
 export { PayloadConfig, PayloadStrategy } from "./compiler/payload";
+export { RetryPresets } from "./defaults";

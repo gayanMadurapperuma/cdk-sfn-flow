@@ -16,6 +16,8 @@ import * as path from "path";
 export class OrderFlowStack extends Stack {
   public readonly flow: FlowWorkflow;
   public readonly stockTable: dynamodb.Table;
+  /** Pending approvals with their task tokens. Rows expire after the approval timeout. */
+  public readonly approvalsTable: dynamodb.Table;
 
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
@@ -32,6 +34,16 @@ export class OrderFlowStack extends Stack {
     const validateFn = handler("validate");
     const priceFn = handler("price");
     const notifyFn = handler("notify");
+
+    // The rows hold task tokens, which are credentials. They expire with the approval timeout (TTL).
+    this.approvalsTable = new dynamodb.Table(this, "Approvals", {
+      partitionKey: { name: "orderId", type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: "expiresAt",
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    this.approvalsTable.grantWriteData(notifyFn);
+    notifyFn.addEnvironment("APPROVALS_TABLE", this.approvalsTable.tableName);
 
     this.stockTable = new dynamodb.Table(this, "Stock", {
       partitionKey: { name: "sku", type: dynamodb.AttributeType.STRING },
@@ -76,6 +88,9 @@ export class OrderFlowStack extends Stack {
           invoke: Invoke.lambda(notifyFn),
           pattern: TaskPattern.CALLBACK,
           timeout: Duration.days(2),
+          // The approver's output would replace the order, and Ship reads the order.
+          // Keep the state input instead.
+          output: "{% $states.input %}",
           next: "CoolOff",
         }),
         Step.wait("CoolOff", { seconds: 300 }),

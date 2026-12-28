@@ -46,6 +46,16 @@ export interface PayloadConfig {
    * @default - a bucket is created when needed
    */
   readonly bucket?: s3.IBucket;
+
+  /**
+   * Trust only this workflow's payload bucket. The Lambda runtime then refuses any other
+   * bucket named in an input envelope or a reference, so a caller that invokes the function
+   * directly cannot make it read or write another bucket. Needs `cdk-sfn-flow-runtime`
+   * 0.2.1 or later; older runtimes ignore the setting.
+   *
+   * @default false
+   */
+  readonly restrictBuckets?: boolean;
 }
 
 /**
@@ -80,6 +90,11 @@ export class PayloadStore {
 
   public get retentionDays(): number {
     return this.config.retentionDays ?? 7;
+  }
+
+  /** True when Lambda functions must trust only this bucket (see `PayloadConfig.restrictBuckets`). */
+  public get restrictBuckets(): boolean {
+    return this.config.restrictBuckets ?? false;
   }
 
   /** True when the bucket is generated, so `retentionDays` applies to it. */
@@ -138,6 +153,7 @@ export const PAYLOAD_ENV = {
   mode: "FLOW_PAYLOAD_MODE",
   thresholdKb: "FLOW_PAYLOAD_THRESHOLD_KB",
   prefix: "FLOW_PAYLOAD_PREFIX",
+  allowedBuckets: "FLOW_PAYLOAD_ALLOWED_BUCKETS",
 };
 
 /** The environment a Lambda function needs for the configured strategy. */
@@ -151,6 +167,9 @@ export function payloadEnvironment(store: PayloadStore): {
   };
   if (store.strategy === PayloadStrategy.AUTO) {
     env[PAYLOAD_ENV.thresholdKb] = String(store.thresholdKb);
+  }
+  if (store.restrictBuckets) {
+    env[PAYLOAD_ENV.allowedBuckets] = store.bucket().bucketName;
   }
   return env;
 }

@@ -34,25 +34,10 @@ const project = new awscdk.AwsCdkConstructLibrary({
   prettier: true,
   eslint: true,
 
-  // Accept the standard Conventional Commits types in PR titles (projen defaults to feat/fix/chore).
+  // The PR title check is written below, because projen's version runs on pull_request_target,
+  // which GitHub blocks by default on public repositories.
   githubOptions: {
-    pullRequestLintOptions: {
-      semanticTitleOptions: {
-        types: [
-          "feat",
-          "fix",
-          "docs",
-          "style",
-          "refactor",
-          "perf",
-          "test",
-          "build",
-          "ci",
-          "chore",
-          "revert",
-        ],
-      },
-    },
+    pullRequestLint: false,
   },
 
   publishToPypi: {
@@ -62,14 +47,23 @@ const project = new awscdk.AwsCdkConstructLibrary({
 
   // Releases are tag-driven (see the "release" workflow below), not on every push to main.
   release: false,
-  // Build PRs and every push to main (the README badge tracks main).
+  // Build PRs and every push to main and dev (the README badge tracks main).
   buildWorkflowOptions: {
     workflowTriggers: {
       pullRequest: {},
       workflowDispatch: {},
-      push: { branches: ["main"] },
+      push: { branches: ["main", "dev"] },
     },
   },
+
+  // Integration branch: feature PRs merge into dev, and dev merges into main to release.
+  // The nightly dependency-upgrade PRs target dev too.
+  depsUpgradeOptions: {
+    workflowOptions: { branches: ["dev"] },
+  },
+
+  // Check the public API against the last published version on every build (jsii-diff).
+  compat: true,
 
   // Tests parse every generated JSONata expression with the reference implementation.
   devDeps: ["jsonata@^2"],
@@ -105,9 +99,19 @@ if (releaseVersion) {
 // js-yaml@3 (via jest coverage tooling) pulls in argparse@1 -> sprintf-js, which has an
 // unpatched advisory. load-nyc-config only calls `load`, which js-yaml@4 still provides.
 // jest and test-exclude still ask for glob versions affected by GHSA-3g3m-2fjr-6pw4.
+// Pins patched releases inside each package's current major. Nested keys only touch the named parent,
+// so semver 7 is not forced onto eslint-plugin-import's semver 6, and minimatch 10 (no patched 10.x
+// exists) moves to 11 for its parents only. Copies bundled inside aws-cdk-lib and projen cannot be
+// overridden; those are allow-listed in .audit-allowlist.json with reasons.
 const auditOverrides = {
   "@istanbuljs/load-nyc-config": { "js-yaml": "^4.1.0" },
-  glob: "^14.0.2",
+  glob: "^14.0.9",
+  "cross-spawn": "^7.1.2",
+  semver: "^7.8.6",
+  "eslint-plugin-import": { semver: "^6.3.2" },
+  "node-exports-info": { semver: "^6.3.2" },
+  "test-exclude": { minimatch: "^11.0.28" },
+  "@typescript-eslint/typescript-estree": { minimatch: "^11.0.28" },
 };
 project.package.addField("overrides", auditOverrides);
 
@@ -184,6 +188,53 @@ project.testTask.spawn(
 // cdk-sfn-flow-runtime on npm (a maintainer approves them with 2FA on npmjs.com),
 // publish cdk-sfn-flow to PyPI when the PYPI_TOKEN secret is set, then create a
 // GitHub release.
+// PR title check (Conventional Commits). It runs on pull_request, not pull_request_target: GitHub
+// blocks pull_request_target by default on public repositories, which left the check unstarted.
+// It only reads the title and needs no secrets, so it works for fork PRs too.
+const prTitleTypes = [
+  "feat",
+  "fix",
+  "docs",
+  "style",
+  "refactor",
+  "perf",
+  "test",
+  "build",
+  "ci",
+  "chore",
+  "revert",
+];
+const lintWorkflow = project.github?.addWorkflow("pull-request-lint");
+lintWorkflow?.on({
+  pullRequest: {
+    types: [
+      "labeled",
+      "opened",
+      "synchronize",
+      "reopened",
+      "ready_for_review",
+      "edited",
+    ],
+  },
+  mergeGroup: {},
+});
+lintWorkflow?.addJobs({
+  validate: {
+    name: "Validate PR title",
+    runsOn: ["ubuntu-latest"],
+    if: "github.event_name == 'pull_request'",
+    permissions: { pullRequests: github.workflows.JobPermission.READ },
+    steps: [
+      {
+        id: "validate-pr-title",
+        uses: "amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50",
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" },
+        with: { types: prTitleTypes.join("\n"), requireScope: false },
+      },
+    ],
+  },
+});
+
 const releaseWorkflow = project.github?.addWorkflow("release");
 releaseWorkflow?.on({ push: { tags: ["v*.*.*"] } });
 releaseWorkflow?.addJobs({

@@ -10,6 +10,22 @@ export const DEFAULT_RETRY_ERRORS = [
   "Lambda.SdkClientException",
 ];
 
+/**
+ * Retry errors for Lambda tasks that only retry errors raised by Lambda itself. Use them as
+ * `retry: { errors: RetryPresets.lambdaTransient }` when the function is not idempotent or
+ * when a failure after its side effects must not run again. They do not include
+ * `States.TaskFailed`, which also matches errors the function raised after doing its work.
+ * See https://docs.aws.amazon.com/step-functions/latest/dg/concepts-error-handling.html
+ */
+export class RetryPresets {
+  /** Lambda service, SDK and throttling errors. */
+  public static readonly lambdaTransient: string[] = [
+    "Lambda.ServiceException",
+    "Lambda.SdkClientException",
+    "Lambda.TooManyRequestsException",
+  ];
+}
+
 /** Errors caught when a catch has no `errors`. */
 export const DEFAULT_CATCH_ERRORS = ["States.ALL"];
 
