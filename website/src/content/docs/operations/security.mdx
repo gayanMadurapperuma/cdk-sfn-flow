@@ -1,0 +1,57 @@
+---
+title: Security and IAM
+description: The permissions the construct grants, how payloads are stored and trusted, and the settings that protect data.
+sidebar:
+  order: 1
+---
+
+## Permissions
+
+The construct builds the role of the state machine from the steps you write. Each task is granted only the action it
+calls, on the resources you pass. See [Service integrations](../../guides/integrations/) for what each helper grants.
+
+For `Invoke.sdk`, you list the resources. A grant on `*` is reported with the `SdkWildcardResource` warning.
+
+Step Functions also needs permission to deliver logs and send X-Ray traces. The CDK state machine construct adds those
+permissions to the role, and AWS does not let them be limited to one resource.
+
+`Invoke.http` grants `states:InvokeHTTPEndpoint` on `*`, because AWS does not support resource-level permissions for that
+action. The grant is narrowed by an endpoint condition.
+
+When a payload strategy stores data in S3, each Lambda function the workflow references is granted
+`s3:GetObject` and `s3:PutObject` on `flow/<workflow-name>/*`, and nothing else in the bucket. A Lambda with no role in
+the app triggers the `PayloadGrantSkipped` warning, and you grant that access yourself.
+
+## Payload bucket
+
+The generated bucket has:
+
+- server-side encryption with S3-managed keys,
+- all public access blocked,
+- TLS required for every request,
+- a lifecycle rule that expires objects under `flow/` after `retentionDays`, which defaults to 7.
+
+To use your own bucket, set `payload.bucket`. Its lifecycle rules are not changed, so set the expiry on it yourself. If
+the bucket has a KMS key, the construct grants encrypt and decrypt on that key to the functions that read the bucket.
+
+## Which references a Lambda trusts
+
+A Lambda function reads references from the envelope in its input. Set `payload.restrictBuckets: true` to limit it
+to the workflow's own bucket, and to the `flow/` prefix within that bucket. This needs `cdk-sfn-flow-runtime` 0.2.1 or
+later. Without it, a reference can name any bucket the function's role is allowed to read.
+
+## Task tokens
+
+A callback task's token lets whoever holds it complete the task. Do not log it, and store it only where the approver can
+read it. See [Callbacks and approvals](../../guides/callbacks/).
+
+## Encryption and logs
+
+- `encryptionKey` sets a customer-managed KMS key for the state machine's execution data. By default, an AWS owned key is
+  used.
+- The log group keeps 30 days of logs, at the `ERROR` level by default. Execution input and output are not logged unless
+  `logging.includeData` is `true`.
+
+## Reporting a vulnerability
+
+Report security issues as described in the repository's `SECURITY.md`.

@@ -1,0 +1,43 @@
+---
+title: Choice
+description: Route an execution down one of several paths based on the state input.
+sidebar:
+  order: 3
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/choice.ts?raw";
+
+`Step.choice` routes the execution to one of several steps. Each branch has a JSONata condition. The branches
+are tested in order, and the first one that is true decides the route. If none is true, the `otherwise` step runs.
+
+<Code code={sample} lang="ts" title="lib/route-stack.ts" />
+
+## Options
+
+| Option | Required | Purpose |
+|---|---|---|
+| `branches` | Yes | A list of `{ when, next }`. Each `when` is a JSONata condition, and `next` is the step to run when it is true. |
+| `otherwise` | Yes | The step to run when no branch matches. |
+| `comment`, `assign`, `output` | No | Shared fields. A branch can also set its own `output` and `assign`. |
+
+## Writing conditions
+
+- Wrap each condition in `{% %}`, as in `'{% $states.input.total > 1000 %}'`. Without the wrapper, the condition
+  is a literal string, and the construct warns with `JsonataNotWrapped`.
+- Read values from `$states.input`. Use `assign` to store a value, and read it later as a variable.
+- A choice does not change the state input. The next step receives the same data.
+
+## Behaviour and limits
+
+- A choice must have at least one branch and an `otherwise` target.
+- A choice is terminal: it never falls through to the next step in the list.
+- A loop that goes through a choice should include a [wait](../wait/). Without one, the loop can use up state
+  transitions quickly, and the construct warns with `ChoiceLoopWithoutWait`.
+- If a choice reads a field from the output of a step that stored its output in S3, the field must be listed in
+  `keepInline` on that step. Otherwise the choice cannot see it. See [Large payloads](../large-payloads/).
+
+## Related
+
+- [Steps and flow order](../steps/): how `next` and `end` work.
+- [Wait](../wait/): pausing inside a loop.

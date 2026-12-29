@@ -1,0 +1,37 @@
+---
+title: Wait
+description: Pause an execution for a fixed time, or until a timestamp in the state input.
+sidebar:
+  order: 4
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/wait.ts?raw";
+
+`Step.wait` pauses the execution. It passes its input through unchanged, so the next step receives the same data.
+
+<Code code={sample} lang="ts" title="lib/delivery-stack.ts" />
+
+## Options
+
+Set exactly one of the three timing options.
+
+| Option | Type | Purpose |
+|---|---|---|
+| `seconds` | Non-negative integer | Wait for a fixed number of seconds. |
+| `secondsExpr` | JSONata expression | Wait for a number of seconds read from the state input, for example `'{% $states.input.retryAfter %}'`. |
+| `untilExpr` | JSONata expression | Wait until a timestamp, for example `'{% $states.input.deliverAt %}'`. The timestamp is ISO 8601, such as `2027-01-05T09:00:00Z`. |
+
+## Behaviour and limits
+
+- A wait does not block a Lambda function or any other resource. The execution is paused in the service.
+- Exactly one of `seconds`, `secondsExpr` or `untilExpr` is required. The construct reports an error for none or
+  for more than one.
+- A wait is useful inside a loop that retries a check, to avoid calling a service too often. A loop through a
+  [choice](../choice/) should include a wait.
+- Timing is only as precise as the service. Do not use a wait for work that needs exact timing.
+
+## Related
+
+- [Choice](../choice/): loops that include a wait.
+- [Tasks](../tasks/): the `timeout` option, which limits how long a task can run.

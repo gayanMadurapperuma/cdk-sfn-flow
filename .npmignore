@@ -27,6 +27,7 @@ tsconfig.tsbuildinfo
 /examples/
 /docs/
 /build-tools/
+/website/
 /.audit-allowlist.json
 /ARCHITECTURE.md
 /.gitattributes

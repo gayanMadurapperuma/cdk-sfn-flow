@@ -1,0 +1,45 @@
+---
+title: Steps and flow order
+description: How steps run, how next and end change the order, and which step types end a path.
+sidebar:
+  order: 1
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/steps.ts?raw";
+
+A workflow is an ordered list of steps. Each step has an `id`, which must be unique across the whole workflow,
+including the steps inside branches and map iterators.
+
+## How the order works
+
+- A step with no `next` continues to the next step in the list.
+- `next` names the step to run instead. Use it to skip steps, or to loop back with a `choice`.
+- `next: 'end'` finishes the workflow after the step.
+- The last step of a list ends that list. In a workflow, that finishes the execution. In a parallel branch or a map
+  iterator, it finishes that branch or iteration.
+- `choice`, `succeed` and `fail` never fall through to the next step. Their routes are given explicitly.
+
+<Code code={sample} lang="ts" title="lib/order-stack.ts" />
+
+## Fields shared by all steps
+
+| Field | Applies to | Purpose |
+|---|---|---|
+| `next` | All except `choice`, `succeed` and `fail` | The step to run next, or `'end'`. |
+| `comment` | All | A description, shown in the Step Functions console. |
+| `assign` | All except `fail` | Named JSONata variables, for example `{ orderId: '{% $states.input.id %}' }`. |
+| `output` | All except `fail` | A JSONata expression for the state output. It replaces the default output. |
+| `retry`, `disableRetry`, `catchErrors` | `task`, `parallel`, `map`, `subflow` | Failure handling. See [Errors and retries](../errors-and-retries/). |
+
+## Validation
+
+The construct checks the flow at `cdk synth`. Each error names the step by its path, and stops synthesis. Common errors
+are a `next` that names a missing step, a `choice` with no branches, and a step id used twice. See
+[Validation rules](../../reference/validation/) for the full list.
+
+## Related
+
+- [Tasks](../tasks/): run work in a service, such as a Lambda function.
+- [Choice](../choice/) and [Wait](../wait/): control the path and the timing.
+- [Parallel](../parallel/) and [Map](../map/): run work over several branches or items.

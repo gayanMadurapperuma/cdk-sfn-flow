@@ -1,0 +1,53 @@
+---
+title: Validation rules
+description: The errors that stop cdk synth and the warnings that the construct reports, with the message or rule name for each.
+---
+
+The construct checks a workflow when the app is synthesised. Each problem is either an **error**, which stops
+synthesis, or a **warning**, which does not. Messages name the step by its path inside the workflow.
+
+## Errors
+
+| Message (abbreviated) | Meaning and fix |
+|---|---|
+| `step ids must not be empty` | A step has an empty `id`. |
+| `step ids are state names and must be at most 80 characters` | Step Functions limits state names to 80 characters. Shorten the id. |
+| `'<id>' is a reserved step id` | `end`, `FlowCaptureFailure`, `FlowNotifyFailure`, `FlowFailed` and `FlowFailedAlertError` are reserved. |
+| `duplicate step id '<id>'` | Ids are unique across the whole workflow, including branches and map iterators. |
+| `'<field>' cannot be 'end'; route to a Step.succeed or Step.fail instead` | `end` is valid only in `next`. |
+| `'<field>' target '<id>' does not exist` | A `next`, `otherwise`, `when` or catch target names no step. |
+| `'<field>' target '<id>' must be a top-level step id` | `defaults.catchErrors` targets must be top-level steps. |
+| `steps must not be empty` | The workflow, a parallel branch or a map iterator has no steps. |
+| `wait needs exactly one of 'seconds', 'secondsExpr' or 'untilExpr'` | Set one timing option. |
+| `'seconds' must be a non-negative integer` | Use a whole number of seconds, or `secondsExpr` for a computed value. |
+| `choice needs at least one branch` | Add a branch. |
+| `parallel needs at least 2 branches` | Use the steps directly when there is only one branch. |
+| `parallel branch names must not be empty` | Each branch needs a name, which becomes its key in the output. |
+| `Distributed Map is not supported in EXPRESS workflows` | Use a standard workflow for a distributed map. |
+| `TaskPattern.<pattern> is not supported in EXPRESS workflows` | Callback and synchronous tasks need a standard workflow. |
+| `<target> does not support TaskPattern.<pattern>` | The service does not offer that pattern. The message lists the supported ones. |
+| `subflow needs exactly one of 'workflow' or 'stateMachine'` | Set one target. |
+| `subflow with waitForCompletion is not supported in EXPRESS workflows` | Set `waitForCompletion: false`, or use a standard workflow. |
+| `'keepInline' applies to Invoke.lambda tasks only` | Remove `keepInline` from this task. |
+| `<target> does not take 'input'` | Use the invoke's own expression instead. |
+| `Invoke.http url must start with https://` | Use an HTTPS endpoint. |
+
+## Warnings
+
+| Rule | Reported when |
+|---|---|
+| `UnreachableStep` | No path reaches the step, so it is left out of the state machine. |
+| `ChoiceLoopWithoutWait` | A loop passes through a choice and has no wait step. |
+| `CallbackWithoutTimeout` | A callback task has no `timeout`, so it can wait for up to a year. |
+| `JsonataNotWrapped` | A JSONata field is not wrapped in `{% %}`, so it is treated as a literal string. |
+| `SdkWildcardResource` | `Invoke.sdk` grants its action on `*`. Scope `iamResources` unless the action requires it. |
+| `InlineMapConcurrency` | An inline map has `concurrency` above 40. The extra setting has no effect. Use a distributed map for higher concurrency. |
+| `OutputOverridesOffload` | A task sets `output` alongside `keepInline`. The output then replaces the fields kept next to the S3 reference. |
+| `ChoiceReadsOffloadedInput` | A choice reads a field from a step whose output may be stored in S3, and the field is not in `keepInline`. |
+| `NonLambdaReadsOffloadedInput` | A non-Lambda task reads state that may be stored in S3. Keep the fields inline or pass them through `assign`. |
+| `InlineMapOverOffloadedItems` | An inline map iterates over a list that may be stored in S3. Use `MapItems.fromS3` or keep the list inline. |
+| `PayloadRetentionTooShort` | A wait or timeout is longer than `payload.retentionDays`, so an offloaded payload could expire before it is read. |
+| `PayloadGrantSkipped` | A Lambda function has no role in this app. Grant it `s3:GetObject` and `s3:PutObject` on `flow/<workflow>/*`. |
+
+Payload warnings follow data through `choice`, `wait` and `pass` steps, which pass references through unchanged.
+See [Large payloads](../../guides/large-payloads/).

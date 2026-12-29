@@ -1,0 +1,39 @@
+---
+title: Subflows
+description: Run another workflow as a step, and wait for its output.
+sidebar:
+  order: 7
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/subflow.ts?raw";
+
+`Step.subflow` starts another workflow and, by default, waits for it to finish. Its output becomes the output of the
+step. Use a subflow to reuse a sequence of steps in several workflows.
+
+<Code code={sample} lang="ts" title="lib/order-stack.ts" />
+
+## Options
+
+Set exactly one of the two targets.
+
+| Option | Purpose |
+|---|---|
+| `workflow` | Another `FlowWorkflow` in the same app. |
+| `stateMachine` | Any Step Functions state machine. |
+| `waitForCompletion` | `true` by default. The step waits for the child and uses its output. `false` starts the child and continues at once. |
+| `input` | A JSONata expression for what the child receives. |
+| `timeout`, `retry`, `disableRetry`, `catchErrors` | Failure handling. See [Errors and retries](../errors-and-retries/). |
+
+## Behaviour and limits
+
+- With `waitForCompletion: false`, the parent does not receive the child's result.
+- A subflow that waits for completion is not supported in an `EXPRESS` workflow. The construct reports an error. Set
+  `waitForCompletion: false`, or use a standard workflow.
+- Each workflow writes its payloads under its own prefix, `flow/<workflow-name>/`. A child workflow's functions can read
+  the parent's references only if they have access to that prefix. See [Large payloads](../large-payloads/).
+
+## Related
+
+- [Steps and flow order](../steps/): the rules that apply to every step.
+- [Monitoring](../monitoring/): logs and alarms for executions.

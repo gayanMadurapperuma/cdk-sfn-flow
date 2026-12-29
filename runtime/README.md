@@ -1,7 +1,7 @@
 # cdk-sfn-flow-runtime
 
 Lambda-side helpers for [`cdk-sfn-flow`](https://github.com/gayanMadurapperuma/cdk-sfn-flow) workflows
-that use `PayloadStrategy.S3` or `PayloadStrategy.AUTO` (S3 claim check for payloads over the 256 KB
+(documentation: https://gayanmadurapperuma.github.io/cdk-sfn-flow/) that use `PayloadStrategy.S3` or `PayloadStrategy.AUTO` (S3 claim check for payloads over the 256 KB
 Step Functions limit).
 
 ```bash

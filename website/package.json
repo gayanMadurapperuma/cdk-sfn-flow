@@ -1,0 +1,31 @@
+{
+  "name": "cdk-sfn-flow-docs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Documentation site for cdk-sfn-flow (Astro Starlight). Not part of the npm package.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "node scripts/api-pages.mjs && astro dev",
+    "build": "node scripts/api-pages.mjs && astro check && astro build",
+    "preview": "astro preview",
+    "samples": "tsc --noEmit -p samples/tsconfig.json"
+  },
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.3",
+    "mermaid": "^11.17.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^6.0.3"
+  },
+  "overrides": {
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.2",
+    "katex": "^0.19.4"
+  }
+}

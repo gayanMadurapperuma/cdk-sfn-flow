@@ -1,0 +1,149 @@
+---
+title: Order fulfilment
+description: One workflow that uses every step type and most invoke targets, with a diagram for each scenario.
+sidebar:
+  order: 1
+---
+
+import { Code } from "@astrojs/starlight/components";
+import ScenarioDemo from "../../../components/ScenarioDemo.astro";
+import stackSource from "../../../../samples/showcase/stack.ts?raw";
+import brokenSource from "../../../../samples/showcase/broken.ts?raw";
+import buildOrderSource from "../../../../samples/showcase/lambda/build-order.ts?raw";
+import priceSource from "../../../../samples/showcase/lambda/price.ts?raw";
+import approvalSource from "../../../../samples/showcase/lambda/approval.ts?raw";
+import paySource from "../../../../samples/showcase/lambda/pay.ts?raw";
+import checkPaymentSource from "../../../../samples/showcase/lambda/check-payment.ts?raw";
+import scoreSource from "../../../../samples/showcase/lambda/score.ts?raw";
+import labelSource from "../../../../samples/showcase/lambda/label.ts?raw";
+
+This example is a single order-fulfilment workflow. It is larger than the quick start on purpose: it uses every
+kind of step, most of the invoke targets, and the features that handle the hard parts of a real workflow. Choose a
+scenario to see which path an order takes, and what happens at each step.
+
+<ScenarioDemo />
+
+The scenarios are illustrations of the paths the workflow can take. They are not recorded executions. The diagram
+is drawn from the same data that the tests check against the synthesised state machine.
+
+## The workflow
+
+| Stage | Steps | What it shows |
+|---|---|---|
+| Intake | `Intake`, `LoadCustomer`, `ReadLimit`, `FraudCheck` | Variables with `assign`, a DynamoDB read, an SSM parameter read with a grant for that one parameter, and a child workflow |
+| Build | `BuildOrder`, `ReserveStock` | A large output that moves to S3, fields kept inline with `keepInline`, and an inline map |
+| Enrich and route | `Enrich`, `Route` | Three branches that run at once, each with a different integration, a catch on the parallel state, and a choice |
+| Approval | `Approval`, `CoolOff` | A callback task with a two-day timeout, a catch for the timeout, and a wait |
+| Payment | `Pay`, `PaymentChoice`, `WaitPayment`, `CheckPayment`, `Release`, `PaymentDeclined` | Retries limited to safe errors, a polling loop, a compensating step, and a failing end |
+| Fulfilment | `PrintLabels`, `Pack`, `Ship`, `Record`, `ClearCart`, `Notify`, `Queue` | A distributed map over S3, an ECS task that the workflow waits for, EventBridge, DynamoDB, SNS, and an SQS callback |
+| Finish | `Audit`, `Done` | A hand-written CDK state embedded with `Step.raw`, and success |
+
+`EnrichFailed` and `ApprovalExpired` end the failure paths. Any other error in a top-level step reaches the
+construct's generated catch, which sends an alert and fails the execution.
+
+## The problems it handles
+
+| Problem | Where it appears | What the construct does |
+|---|---|---|
+| Loops and state wiring | `PaymentChoice` to `WaitPayment` to `CheckPayment` and back | Allows the loop because it contains a wait. A loop without a wait produces a warning. |
+| Least-privilege IAM | `ReadLimit`, `ReserveStock`, `Release` | Grants `ssm:GetParameter` on the one parameter, and DynamoDB actions only on their tables. |
+| Safe retries | `Pay` | Retries only `RetryPresets.lambdaTransient`, so a charge that may have happened is not repeated. |
+| Catches | `Enrich`, `Approval`, every other top-level step | Uses the step's own catch. Otherwise the generated catch keeps the error, publishes an alert, and fails the execution. |
+| Large payloads | `BuildOrder` to `ReserveStock` to `Enrich` to `Route` | Stores large outputs in S3 with `PayloadStrategy.AUTO`. The fields in `keepInline` stay in the state, and the Lambda handlers resolve references with `withPayload`. |
+| Map modes | `ReserveStock` (inline), `PrintLabels` (distributed) | Chooses the mode from the items. The distributed map tolerates some failures and writes its results to S3. |
+| Callbacks | `Approval`, `Queue` | Sends a task token and waits, with a timeout. A callback without a timeout produces a warning. |
+| Child workflows | `FraudCheck` | Runs another workflow, waits for it, and merges its output into the state. |
+| Waiting for a service | `Pack` | Runs an ECS task and waits for it to stop. |
+| Alarms and alerts | The `alarms` prop | Alarms on failed and timed-out executions, and an alert topic. |
+| Escape hatch | `Audit` | Embeds a hand-written CDK state. |
+
+## Mistakes the synth catches
+
+`cdk synth` checks the whole workflow before anything is deployed. This variant has three mistakes. Each one is
+reported with the step path where it is.
+
+<Code code={brokenSource} lang="ts" title="lib/broken-flow.ts" />
+
+```text
+FlowWorkflow 'Demo/Broken' has 3 configuration error(s):
+  - Validate: 'next' target 'Nowhere' does not exist
+  - Enrich > pricing > GetPrice: 'next' target 'Ship' is in a different scope (Ship); targets must be in the same step list
+  - Each: MapMode.INLINE cannot read items from S3; use MapMode.AUTO or MapMode.DISTRIBUTED
+```
+
+## The stack
+
+<Code code={stackSource} lang="ts" title="lib/order-fulfilment-stack.ts" />
+
+## The Lambda handlers
+
+The handlers are TypeScript. Bundle them the same way as in the [order-flow example](https://github.com/gayanMadurapperuma/cdk-sfn-flow/tree/main/examples/order-flow),
+which uses `NodejsFunction`. `build-order` and `price` use `withPayload` from `cdk-sfn-flow-runtime`, because they
+receive or return large values.
+
+<details>
+<summary>build-order.ts</summary>
+
+<Code code={buildOrderSource} lang="ts" title="lambda/build-order.ts" />
+
+</details>
+
+<details>
+<summary>price.ts</summary>
+
+<Code code={priceSource} lang="ts" title="lambda/price.ts" />
+
+</details>
+
+<details>
+<summary>approval.ts</summary>
+
+<Code code={approvalSource} lang="ts" title="lambda/approval.ts" />
+
+</details>
+
+<details>
+<summary>pay.ts</summary>
+
+<Code code={paySource} lang="ts" title="lambda/pay.ts" />
+
+</details>
+
+<details>
+<summary>check-payment.ts</summary>
+
+<Code code={checkPaymentSource} lang="ts" title="lambda/check-payment.ts" />
+
+</details>
+
+<details>
+<summary>score.ts (child workflow)</summary>
+
+<Code code={scoreSource} lang="ts" title="lambda/score.ts" />
+
+</details>
+
+<details>
+<summary>label.ts (distributed map)</summary>
+
+<Code code={labelSource} lang="ts" title="lambda/label.ts" />
+
+</details>
+
+## Checked on every build
+
+The samples are type-checked on every docs build. The repository's tests also check this example:
+
+- The stack synthesises with no warnings from the construct.
+- The diagram's steps and arrows are exactly the states and transitions of the synthesised state machine.
+- Every step that can fail has a catch, either its own or the generated one.
+- Every scenario is a real path through the workflow.
+- The broken variant reports its three mistakes with the messages shown above.
+
+## Limits of this example
+
+- `Release` marks the order as declined. It does not release the stock that `ReserveStock` reserved. A real
+  application would add a step for that.
+- The parallel branches read `skus` and `shippingCountry` from the state. The validator does not check reads inside
+  parallel branches, so those fields are listed in `keepInline` by hand.
+- The Lambda handlers are simplified. They do not call real payment, carrier or warehouse services.

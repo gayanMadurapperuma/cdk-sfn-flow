@@ -105,6 +105,7 @@
   },
   "main": "lib/index.js",
   "license": "Apache-2.0",
+  "homepage": "https://gayanmadurapperuma.github.io/cdk-sfn-flow/",
   "stability": "stable",
   "publishConfig": {
     "access": "public"

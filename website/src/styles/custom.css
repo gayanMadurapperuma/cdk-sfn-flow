@@ -1,0 +1,55 @@
+/*
+ * Only the accent colours and typography are changed. Starlight's own light and dark palettes
+ * (background, text, greys) are kept, so the theme switch keeps working. Do not set the
+ * --sl-color-gray-*, --sl-color-white or --sl-color-black variables here: unlayered rules beat
+ * Starlight's layered theme rules, which would freeze the colours in both modes.
+ */
+
+:root[data-theme="light"] {
+  --sl-color-accent-low: #e4eaf2;
+  --sl-color-accent: #2f5b8a;
+  --sl-color-accent-high: #1d3d5f;
+}
+
+:root[data-theme="dark"] {
+  --sl-color-accent-low: #1c2a3b;
+  --sl-color-accent: #8fb3dd;
+  --sl-color-accent-high: #cfe0f3;
+}
+
+:root {
+  --sl-font-system-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Headings: smaller and quieter than the theme default. */
+.sl-markdown-content h1 {
+  font-size: 2rem;
+  letter-spacing: -0.01em;
+}
+.sl-markdown-content h2 {
+  margin-top: 2.25rem;
+  font-size: 1.4rem;
+  font-weight: 600;
+  padding-bottom: 0.3rem;
+}
+.sl-markdown-content h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+/* Square corners for code blocks and tables. */
+.expressive-code .frame,
+.sl-markdown-content table {
+  border-radius: 4px;
+}
+
+/*
+ * Header search: on wide screens, span the main content column, so the box lines up with the page
+ * text below it. Starlight's header grid places the search at the content column's left edge.
+ */
+@media (min-width: 50rem) {
+  site-search button[data-open-modal] {
+    width: 100%;
+    max-width: var(--sl-content-width);
+  }
+}

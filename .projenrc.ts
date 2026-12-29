@@ -3,6 +3,8 @@ import { awscdk, github, javascript, typescript } from "projen";
 const author = "Gayan Madurapperuma";
 const authorAddress = "madurapperumamags@gmail.com";
 const repositoryUrl = "https://github.com/gayanMadurapperuma/cdk-sfn-flow.git";
+// The documentation site. npm and PyPI show it as the homepage link.
+const homepage = "https://gayanmadurapperuma.github.io/cdk-sfn-flow/";
 
 const project = new awscdk.AwsCdkConstructLibrary({
   name: "cdk-sfn-flow",
@@ -11,6 +13,7 @@ const project = new awscdk.AwsCdkConstructLibrary({
   author,
   authorAddress,
   repositoryUrl,
+  homepage,
   license: "Apache-2.0",
   keywords: [
     "aws",
@@ -68,7 +71,22 @@ const project = new awscdk.AwsCdkConstructLibrary({
   // Tests parse every generated JSONata expression with the reference implementation.
   devDeps: ["jsonata@^2"],
 
-  gitignore: ["cdk.out/", ".DS_Store"],
+  // The docs samples import the library by its package name, so the tests can type-check them.
+  tsconfigDev: {
+    compilerOptions: {
+      paths: { "cdk-sfn-flow": ["../src/index.ts"] },
+    },
+  },
+
+  gitignore: [
+    "cdk.out/",
+    ".DS_Store",
+    // The documentation site (website/): build output and generated reference pages.
+    "website/node_modules/",
+    "website/dist/",
+    "website/.astro/",
+    "website/src/content/docs/reference/api/",
+  ],
   npmignoreEnabled: true,
 });
 
@@ -84,11 +102,13 @@ project.npmignore?.exclude(
   "/examples/",
   "/docs/",
   "/build-tools/",
+  "/website/",
   "/.audit-allowlist.json",
   "/ARCHITECTURE.md",
 );
 project.eslint?.addIgnorePattern("runtime/");
 project.eslint?.addIgnorePattern("examples/");
+project.eslint?.addIgnorePattern("website/");
 
 // Release builds set the version from the git tag (v1.2.3 -> 1.2.3).
 const releaseVersion = process.env.RELEASE_VERSION;
@@ -128,6 +148,7 @@ const runtime = new typescript.TypeScriptProject({
   authorName: author,
   authorEmail: authorAddress,
   repository: repositoryUrl,
+  homepage,
   license: "Apache-2.0",
   defaultReleaseBranch: "main",
   packageManager: javascript.NodePackageManager.NPM,
@@ -231,6 +252,87 @@ lintWorkflow?.addJobs({
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" },
         with: { types: prTitleTypes.join("\n"), requireScope: false },
       },
+    ],
+  },
+});
+
+// Documentation site (website/, Astro Starlight). Pull requests build it and type-check the
+// samples; pushes to main build it and deploy it to GitHub Pages.
+const docsPaths = [
+  "website/**",
+  "samples/**",
+  "src/**",
+  "API.md",
+  "README.md",
+  "ARCHITECTURE.md",
+  "docs/**",
+  "examples/order-flow/README.md",
+];
+const docsWorkflow = project.github?.addWorkflow("docs");
+docsWorkflow?.on({
+  pullRequest: { paths: docsPaths },
+  push: { branches: ["main"], paths: docsPaths },
+  workflowDispatch: {},
+});
+docsWorkflow?.addJobs({
+  build: {
+    name: "Build site",
+    runsOn: ["ubuntu-latest"],
+    permissions: { contents: github.workflows.JobPermission.READ },
+    steps: [
+      {
+        name: "Checkout",
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      },
+      {
+        name: "Setup Node.js",
+        uses: "actions/setup-node@v7.2.0",
+        with: { "node-version": "22.x" },
+      },
+      // The samples import the library from src/, so the root dependencies are needed too.
+      { name: "Install library dependencies", run: "npm ci" },
+      {
+        name: "Install runtime dependencies",
+        run: "npm ci",
+        workingDirectory: "runtime",
+      },
+      {
+        name: "Type-check samples",
+        run: "npm run samples",
+        workingDirectory: "website",
+      },
+      {
+        name: "Install site dependencies",
+        run: "npm ci",
+        workingDirectory: "website",
+      },
+      { name: "Build site", run: "npm run build", workingDirectory: "website" },
+      {
+        name: "Audit site dependencies",
+        run: "node build-tools/audit-check.js website",
+      },
+      {
+        name: "Upload Pages artifact",
+        if: "github.ref == 'refs/heads/main'",
+        uses: "actions/upload-pages-artifact@v5.0.1",
+        with: { path: "website/dist" },
+      },
+    ],
+  },
+  deploy: {
+    name: "Deploy to GitHub Pages",
+    needs: ["build"],
+    runsOn: ["ubuntu-latest"],
+    if: "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'",
+    environment: "github-pages",
+    permissions: {
+      pages: github.workflows.JobPermission.WRITE,
+      idToken: github.workflows.JobPermission.WRITE,
+      contents: github.workflows.JobPermission.READ,
+    },
+    steps: [
+      { name: "Configure Pages", uses: "actions/configure-pages@v6.0.0" },
+      { name: "Deploy", id: "deployment", uses: "actions/deploy-pages@v5.0.1" },
     ],
   },
 });

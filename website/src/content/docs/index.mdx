@@ -1,0 +1,38 @@
+---
+title: Overview
+description: cdk-sfn-flow builds AWS Step Functions workflows from a typed description of what each step does.
+---
+
+`cdk-sfn-flow` is an AWS CDK construct. You describe the steps of a workflow in TypeScript or Python,
+and the construct generates the Step Functions state machine, its IAM role, retries and catches,
+logging, and the handling of payloads larger than 256 KB.
+
+You write what each step does. You do not write Amazon States Language, and you do not wire states
+together by hand.
+
+## What the construct does for you
+
+- **State wiring.** Steps run in the order you list them. `next` changes the order, and loops are allowed.
+- **Least-privilege IAM.** The role grants only the actions that each step calls, on the resources you pass.
+- **Retries and catches.** Sensible defaults apply to every task. You change them per step or per workflow.
+- **Large payloads.** Outputs over the Step Functions limit go to S3 and come back as references, which the
+  runtime resolves in your Lambda handlers.
+- **Validation.** Invalid workflows fail `cdk synth` and name the step where the problem is.
+
+## Install
+
+```bash
+npm install cdk-sfn-flow cdk-sfn-flow-runtime
+```
+
+The `cdk-sfn-flow-runtime` package is used inside your Lambda handlers. See [Installation](./getting-started/install/)
+for the requirements.
+
+## Where to go next
+
+| Goal | Read |
+|---|---|
+| Build a first workflow | [Quick start](./getting-started/quick-start/) |
+| Move large outputs through S3 | [Large payloads](./guides/large-payloads/) |
+| See a complete workflow | [Order fulfilment](./examples/order-fulfilment/) |
+| Look up a type or an option | [API reference](./reference/api/constructs/) |

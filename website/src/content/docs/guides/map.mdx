@@ -1,0 +1,55 @@
+---
+title: Map
+description: Run the same steps for every item in a list, inline for small inputs or distributed for large ones.
+sidebar:
+  order: 6
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/map.ts?raw";
+
+`Step.map` runs a list of steps once for each item. Choose the mode by the size of the input.
+
+<Code code={sample} lang="ts" title="lib/lines-stack.ts" />
+
+## Inline or distributed
+
+| | Inline (`MapMode.INLINE`) | Distributed (`MapMode.DISTRIBUTED`) |
+|---|---|---|
+| Items come from | A JSONata expression, `MapItems.fromExpr` | S3, `MapItems.fromS3` |
+| Runs in | The workflow execution | Child executions |
+| Suitable for | Lists of a few thousand items | Very large inputs |
+| Concurrency | At most 40 iterations at a time | Set with `concurrency` |
+| Failures | Any failure fails the map, unless `catchErrors` handles it | `toleratedFailurePercentage` or `toleratedFailureCount` |
+| Results | The output array | Written to S3 with `results` |
+
+`MapMode.AUTO`, the default, uses a distributed map for `MapItems.fromS3` and an inline map otherwise.
+
+## Options
+
+| Option | Purpose |
+|---|---|
+| `items` | `MapItems.fromExpr(expression)`, or `MapItems.fromS3({ bucket, key, prefix, format, csvHeaders, maxItems })`. Set `key` for one file, or `prefix` for the objects under a prefix. |
+| `steps` | The steps to run for each item. |
+| `concurrency` | How many iterations run at the same time. |
+| `itemSelector` | A JSONata expression that builds each iteration's input from the item. |
+| `toleratedFailurePercentage`, `toleratedFailureCount` | Distributed only. How many items may fail before the map fails. |
+| `batch` | Distributed only. Groups items into batches, by `maxItems` or `maxBytes`. |
+| `results` | Distributed only. `MapResults.toS3({ bucket, prefix })` writes the results to S3. |
+| `childWorkflowType` | Distributed only. The type of the child executions. Defaults to `EXPRESS`. |
+
+Options marked distributed only do not apply to inline maps.
+
+## Behaviour and limits
+
+- The construct warns with `InlineMapConcurrency` when an inline map has `concurrency` above 40. The extra setting has
+  no effect.
+- A distributed map is not supported in an `EXPRESS` workflow. The construct reports an error.
+- An inline map over a list that may have been stored in S3 triggers the `InlineMapOverOffloadedItems` warning. Use
+  `MapItems.fromS3`, or keep the list inline with `keepInline`. See [Large payloads](../large-payloads/).
+- A map can be retried or caught like other resilient steps. See [Errors and retries](../errors-and-retries/).
+
+## Related
+
+- [Parallel](../parallel/): run a fixed set of different branches instead of one list.
+- [Large payloads](../large-payloads/): storing large lists and results in S3.
