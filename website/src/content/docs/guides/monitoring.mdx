@@ -1,0 +1,47 @@
+---
+title: Monitoring and alerts
+description: Logs, tracing and CloudWatch alarms that the construct configures, and how to receive failure alerts.
+sidebar:
+  order: 11
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/monitoring.ts?raw";
+
+The construct creates a log group and turns on X-Ray tracing by default. You can change the log level, add alarms, and
+send failure alerts to an SNS topic.
+
+<Code code={sample} lang="ts" title="lib/monitored-stack.ts" />
+
+## Logging
+
+| Option | Default | Purpose |
+|---|---|---|
+| `logging.level` | `ERROR` | `ALL`, `ERROR`, `FATAL` or `OFF`. `OFF` creates no log group. |
+| `logging.includeData` | `false` | Include the state input and output in the logs. Enable it only when the data is not sensitive. |
+| `logging.retention` | 30 days | How long the logs are kept. |
+| `logging.removalPolicy` | CDK default | Whether the log group is kept when the stack is deleted. |
+
+## Tracing
+
+`tracing` is `true` by default. Each execution is traced in X-Ray.
+
+## Alarms
+
+Set `alarms` on the workflow:
+
+| Option | Default | Purpose |
+|---|---|---|
+| `failed` | `true` | Alarm on failed executions. |
+| `timedOut` | `true` | Alarm on timed-out executions. |
+| `throttled` | `false` | Alarm on throttled executions. |
+| `topic` | None | SNS topic that receives the alarm notifications, and the failure alerts described below. |
+| `period` | 5 minutes | The period over which each alarm is evaluated. |
+
+When `alarms.topic` is set, and the workflow has no `defaults.catchErrors`, a failure is also published to that topic.
+See [Errors and retries](../errors-and-retries/) for the details.
+
+## Related
+
+- [Errors and retries](../errors-and-retries/): what each failure alert contains.
+- [Security and IAM](../../operations/security/): the permissions the construct grants.

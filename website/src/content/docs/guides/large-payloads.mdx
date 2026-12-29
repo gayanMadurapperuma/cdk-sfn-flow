@@ -1,0 +1,99 @@
+---
+title: Large payloads
+description: Store step outputs larger than the Step Functions limit in S3, and resolve them in your Lambda handlers.
+sidebar:
+  order: 12
+---
+
+import { Code } from "@astrojs/starlight/components";
+import stack from "../../../../samples/large-payloads-stack.ts?raw";
+import handler from "../../../../samples/large-payloads-handler.ts?raw";
+
+Step Functions limits the input and output of each state to 256 KB. A Lambda function that returns a larger
+result fails the execution. Set a payload strategy to store large outputs in S3 instead. The workflow then
+passes a small reference from step to step, and the runtime reads the data back when a handler needs it.
+
+## Strategies
+
+| Strategy | Behaviour | Use it when |
+|---|---|---|
+| `INLINE` (default) | Nothing is stored in S3. Outputs must fit in 256 KB. | Every output is small. |
+| `S3` | Every Lambda output is stored in S3, whatever its size. | Outputs are always large. |
+| `AUTO` | An output is stored in S3 only when its JSON is larger than `thresholdKb` (default 200). | Outputs vary in size. |
+
+`AUTO` is the usual choice. Small outputs stay inline, which keeps the execution history readable.
+
+## Configure the workflow
+
+Set `payload` on the `FlowWorkflow`. The construct creates the bucket, the grants, and the settings that each
+Lambda function needs.
+
+<Code code={stack} lang="ts" title="lib/pricing-stack.ts" />
+
+The construct creates one bucket per workflow, with server-side encryption, public access blocked, and TLS
+required. Objects under `flow/` expire after `retentionDays` (default 7). To store objects in your own bucket,
+set `payload.bucket`. The construct does not change that bucket's lifecycle rules.
+
+## Write the handler
+
+Wrap each Lambda handler in `withPayload`. The wrapper resolves references in the input, and stores a large
+return value in S3.
+
+<Code code={handler} lang="ts" title="lambda/price.ts" />
+
+A handler that is invoked outside a workflow runs unchanged: `withPayload` passes the event and the result
+through when there is no payload envelope.
+
+## What the workflow stores
+
+An offloaded output is replaced by a reference, with the fields you listed in `keepInline` kept next to it:
+
+```json
+{
+  "$flowRef": {
+    "bucket": "pricingflow-payloadbucket",
+    "key": "flow/PricingFlow/<execution>/Price/<id>.json",
+    "size": 312845
+  },
+  "total": 1250
+}
+```
+
+The keys are grouped under `flow/<workflow>/`, so each workflow has its own prefix. The construct grants each
+Lambda function read and write access to that prefix only.
+
+## Keep control-flow fields inline
+
+A `choice` reads its fields from the state input. If the previous output was offloaded, those fields are not
+in the state, so the choice cannot test them. List every field that a `choice`, a wait condition or a non-Lambda
+task reads in `keepInline`, on the task that produces it or in `withPayload`. The validator warns when a later
+state reads a field that might be offloaded.
+
+## Limits and failure behaviour
+
+- **Parallel branches share one limit.** A parallel state combines its branch outputs. Offloaded branches
+  contribute only references, but inline branch outputs still count toward 256 KB together.
+- **References resolve only from trusted buckets.** A reference is read only when it points to the workflow's
+  payload bucket, under `flow/`. Anything else fails the invocation with `refusing to resolve`. Set
+  `payload.restrictBuckets` to apply the same rule to the bucket name in the input envelope. This needs
+  `cdk-sfn-flow-runtime` 0.2.1 or later.
+- **Only Lambda tasks resolve references.** DynamoDB, SQS, SNS, EventBridge, HTTP and SDK tasks receive the
+  reference object. Pass them the kept fields, or values from `assign` variables.
+- **Retention must cover the workflow.** If an execution can last longer than `retentionDays`, a stored payload
+  can expire before a later step reads it. The construct warns with `PayloadRetentionTooShort`. Raise
+  `retentionDays` to cover the longest wait or callback timeout.
+- **Callbacks with an offloaded input.** Runtime 0.2.1 keeps the task token with the resolved input. With an
+  older runtime, wrap the input in an inline object, so the token is merged into a plain object:
+
+  ```ts
+  Step.task("Approval", {
+    invoke: Invoke.lambda(notifyFn),
+    pattern: TaskPattern.CALLBACK,
+    input: '{% { "order": $states.input } %}',
+  });
+  ```
+
+## Related
+
+- [API reference](../../reference/api/constructs/): `PayloadConfig`, `PayloadStrategy`, and `Step.task`.
+- [Quick start](../../getting-started/quick-start/): a minimal workflow without payload configuration.

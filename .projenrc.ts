@@ -3,6 +3,8 @@ import { awscdk, github, javascript, typescript } from "projen";
 const author = "Gayan Madurapperuma";
 const authorAddress = "madurapperumamags@gmail.com";
 const repositoryUrl = "https://github.com/gayanMadurapperuma/cdk-sfn-flow.git";
+// The documentation site. npm and PyPI show it as the homepage link.
+const homepage = "https://gayanmadurapperuma.github.io/cdk-sfn-flow/";
 
 const project = new awscdk.AwsCdkConstructLibrary({
   name: "cdk-sfn-flow",
@@ -11,6 +13,7 @@ const project = new awscdk.AwsCdkConstructLibrary({
   author,
   authorAddress,
   repositoryUrl,
+  homepage,
   license: "Apache-2.0",
   keywords: [
     "aws",
@@ -68,7 +71,22 @@ const project = new awscdk.AwsCdkConstructLibrary({
   // Tests parse every generated JSONata expression with the reference implementation.
   devDeps: ["jsonata@^2"],
 
-  gitignore: ["cdk.out/", ".DS_Store"],
+  // The docs samples import the library by its package name, so the tests can type-check them.
+  tsconfigDev: {
+    compilerOptions: {
+      paths: { "cdk-sfn-flow": ["../src/index.ts"] },
+    },
+  },
+
+  gitignore: [
+    "cdk.out/",
+    ".DS_Store",
+    // The documentation site (website/): build output and generated reference pages.
+    "website/node_modules/",
+    "website/dist/",
+    "website/.astro/",
+    "website/src/content/docs/reference/api/",
+  ],
   npmignoreEnabled: true,
 });
 
@@ -84,11 +102,13 @@ project.npmignore?.exclude(
   "/examples/",
   "/docs/",
   "/build-tools/",
+  "/website/",
   "/.audit-allowlist.json",
   "/ARCHITECTURE.md",
 );
 project.eslint?.addIgnorePattern("runtime/");
 project.eslint?.addIgnorePattern("examples/");
+project.eslint?.addIgnorePattern("website/");
 
 // Release builds set the version from the git tag (v1.2.3 -> 1.2.3).
 const releaseVersion = process.env.RELEASE_VERSION;
@@ -128,6 +148,7 @@ const runtime = new typescript.TypeScriptProject({
   authorName: author,
   authorEmail: authorAddress,
   repository: repositoryUrl,
+  homepage,
   license: "Apache-2.0",
   defaultReleaseBranch: "main",
   packageManager: javascript.NodePackageManager.NPM,
@@ -235,11 +256,203 @@ lintWorkflow?.addJobs({
   },
 });
 
+// Documentation site (website/, Astro Starlight). Pull requests build it and type-check the
+// samples; pushes to main build it and deploy it to GitHub Pages.
+const docsPaths = [
+  "website/**",
+  "samples/**",
+  "src/**",
+  "API.md",
+  "README.md",
+  "ARCHITECTURE.md",
+  "docs/**",
+  "examples/order-flow/README.md",
+];
+const docsWorkflow = project.github?.addWorkflow("docs");
+docsWorkflow?.on({
+  pullRequest: { paths: docsPaths },
+  push: { branches: ["main"], paths: docsPaths },
+  workflowDispatch: {},
+});
+docsWorkflow?.addJobs({
+  build: {
+    name: "Build site",
+    runsOn: ["ubuntu-latest"],
+    permissions: { contents: github.workflows.JobPermission.READ },
+    steps: [
+      {
+        name: "Checkout",
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      },
+      {
+        name: "Setup Node.js",
+        uses: "actions/setup-node@v7.2.0",
+        with: { "node-version": "22.x" },
+      },
+      // The samples import the library from src/, so the root dependencies are needed too.
+      { name: "Install library dependencies", run: "npm ci" },
+      {
+        name: "Install runtime dependencies",
+        run: "npm ci",
+        workingDirectory: "runtime",
+      },
+      {
+        name: "Type-check samples",
+        run: "npm run samples",
+        workingDirectory: "website",
+      },
+      {
+        name: "Install site dependencies",
+        run: "npm ci",
+        workingDirectory: "website",
+      },
+      { name: "Build site", run: "npm run build", workingDirectory: "website" },
+      {
+        name: "Audit site dependencies",
+        run: "node build-tools/audit-check.js website",
+      },
+      {
+        name: "Upload Pages artifact",
+        if: "github.ref == 'refs/heads/main'",
+        uses: "actions/upload-pages-artifact@v5.0.1",
+        with: { path: "website/dist" },
+      },
+    ],
+  },
+  deploy: {
+    name: "Deploy to GitHub Pages",
+    needs: ["build"],
+    runsOn: ["ubuntu-latest"],
+    if: "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'",
+    environment: "github-pages",
+    permissions: {
+      pages: github.workflows.JobPermission.WRITE,
+      idToken: github.workflows.JobPermission.WRITE,
+      contents: github.workflows.JobPermission.READ,
+    },
+    steps: [
+      { name: "Configure Pages", uses: "actions/configure-pages@v6.0.0" },
+      { name: "Deploy", id: "deployment", uses: "actions/deploy-pages@v5.0.1" },
+    ],
+  },
+});
+
+// Release tags are created from commits on main (see the "tag" workflow). Tags pushed by the
+// default token do not start workflows, so the tag workflow starts this one with workflow_dispatch.
+const tagWorkflow = project.github?.addWorkflow("tag");
+tagWorkflow?.on({
+  // Runs after a build of main succeeds, so a tag only ever points at a commit that passed.
+  workflowRun: {
+    workflows: ["build"],
+    types: ["completed"],
+    branches: ["main"],
+  },
+  workflowDispatch: {
+    inputs: {
+      bump: {
+        description:
+          "auto reads the commits since the last tag (feat: minor, fix/perf/revert: patch, breaking: major).",
+        type: "choice",
+        options: ["auto", "patch", "minor", "major"],
+        default: "auto",
+        required: true,
+      },
+    },
+  },
+});
+tagWorkflow?.addJobs({
+  tag: {
+    name: "Tag and release",
+    runsOn: ["ubuntu-latest"],
+    // A successful build of main, or a manual run on main.
+    if: "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')",
+    permissions: {
+      contents: github.workflows.JobPermission.WRITE,
+      actions: github.workflows.JobPermission.WRITE,
+    },
+    // One tag at a time; a second run waits instead of racing for the same version.
+    concurrency: { group: "tag", "cancel-in-progress": false },
+    steps: [
+      {
+        name: "Checkout",
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        with: {
+          "fetch-depth": 0,
+          ref: "${{ github.event.workflow_run.head_sha || github.sha }}",
+        },
+      },
+      {
+        name: "Check the build passed for this commit",
+        if: "github.event_name == 'workflow_dispatch'",
+        env: { GH_TOKEN: "${{ github.token }}" },
+        run: [
+          'OK="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$(git rev-parse HEAD)&status=success" --jq .total_count)"',
+          'test "$OK" -gt 0 || { echo "No successful build for this commit on main."; exit 1; }',
+        ].join("\n"),
+      },
+      {
+        name: "Work out the version",
+        id: "version",
+        env: { BUMP: "${{ github.event.inputs.bump || 'auto' }}" },
+        // Assign first: a failed script must fail the step, not pass with an empty version.
+        run: [
+          'VERSION="$(node build-tools/next-version.js --bump "$BUMP")"',
+          'echo "version=$VERSION" >> "$GITHUB_OUTPUT"',
+        ].join("\n"),
+      },
+      {
+        name: "Warn if the previous version is not on npm",
+        if: "steps.version.outputs.version != ''",
+        run: [
+          "PREV=\"$(git tag --merged HEAD --list 'v*.*.*' --sort=-v:refname | head -1)\"",
+          'npm view "cdk-sfn-flow@${PREV#v}" version >/dev/null 2>&1 || echo "::warning::cdk-sfn-flow ${PREV#v} is not on npm yet. Approve or reject its staged version before this release."',
+        ].join("\n"),
+      },
+      {
+        name: "Create the tag",
+        id: "tag",
+        if: "steps.version.outputs.version != ''",
+        env: { VERSION: "${{ steps.version.outputs.version }}" },
+        run: [
+          'if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then echo "v$VERSION already exists."; exit 1; fi',
+          'git config user.name "github-actions[bot]"',
+          'git config user.email "41898282+github-actions[bot]@users.noreply.github.com"',
+          'git tag -a "v$VERSION" -m "v$VERSION" "$(git rev-parse HEAD)"',
+          'git push origin "refs/tags/v$VERSION"',
+        ].join("\n"),
+      },
+      {
+        name: "Start the release",
+        if: "steps.version.outputs.version != ''",
+        env: {
+          GH_TOKEN: "${{ github.token }}",
+          GH_REPO: "${{ github.repository }}",
+          VERSION: "${{ steps.version.outputs.version }}",
+        },
+        run: 'gh workflow run release.yml --ref "v$VERSION"',
+      },
+      {
+        name: "Summary",
+        if: "steps.version.outputs.version != ''",
+        env: { VERSION: "${{ steps.version.outputs.version }}" },
+        run: 'echo "Released v$VERSION: tagged and the release workflow started." >> "$GITHUB_STEP_SUMMARY"',
+      },
+      {
+        name: "No release due",
+        if: "steps.version.outputs.version == ''",
+        run: 'echo "No release is due: no feat, fix, perf or revert since the last tag." >> "$GITHUB_STEP_SUMMARY"',
+      },
+    ],
+  },
+});
+
 const releaseWorkflow = project.github?.addWorkflow("release");
-releaseWorkflow?.on({ push: { tags: ["v*.*.*"] } });
+releaseWorkflow?.on({ push: { tags: ["v*.*.*"] }, workflowDispatch: {} });
 releaseWorkflow?.addJobs({
   release: {
     runsOn: ["ubuntu-latest"],
+    // Only tags; a manual run on a branch must not publish.
+    if: "startsWith(github.ref, 'refs/tags/v')",
     // The npm trusted publishers are bound to this environment, which only accepts v* tags.
     environment: "npm",
     // id-token: npm trusted publishing (OIDC) and provenance attestations.
@@ -310,9 +523,15 @@ releaseWorkflow?.addJobs({
         ].join("\n"),
       },
       {
-        name: "Create GitHub release",
+        name: "Create or update GitHub release",
         env: { GH_TOKEN: "${{ github.token }}" },
-        run: 'gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes dist/js/*.tgz dist/python/* runtime/dist/js/*.tgz',
+        run: [
+          'if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then',
+          '  gh release upload "$GITHUB_REF_NAME" --clobber dist/js/*.tgz dist/python/* runtime/dist/js/*.tgz',
+          "else",
+          '  gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes dist/js/*.tgz dist/python/* runtime/dist/js/*.tgz',
+          "fi",
+        ].join("\n"),
       },
     ],
   },

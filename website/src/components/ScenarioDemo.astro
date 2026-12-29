@@ -1,0 +1,192 @@
+---
+/*
+ * An interactive diagram of the order fulfilment workflow. Each button highlights the path that one
+ * scenario takes. The diagram is rendered in the browser with Mermaid, and follows the site theme.
+ * The data comes from samples/showcase/diagram.ts, which the tests check against the workflow.
+ */
+import { scenarios } from "../../samples/showcase/diagram";
+---
+
+<div class="scenario-demo" data-scenario-demo>
+  <div class="scenario-buttons" role="group" aria-label="Scenarios">
+    {
+      scenarios.map((scenario, index) => (
+        <button type="button" data-scenario={scenario.id} aria-pressed={index === 0 ? "true" : "false"}>
+          {scenario.title}
+        </button>
+      ))
+    }
+  </div>
+  <div class="scenario-body">
+    <div class="scenario-diagram" data-diagram role="img" aria-label="Order fulfilment workflow diagram" />
+    <aside class="scenario-info" aria-live="polite">
+      <h3 data-title />
+      <p data-summary />
+      <h4>Path taken</h4>
+      <ol class="scenario-path" data-path />
+      <h4>What happens at each step</h4>
+      <dl class="scenario-notes" data-notes />
+    </aside>
+  </div>
+  <p class="scenario-legend">
+    Solid arrows are transitions and dotted arrows are error routes. Dashed boxes are catches that the
+    construct generates. Red boxes end the execution with an error.
+  </p>
+</div>
+
+<script>
+  import mermaid from "mermaid";
+  import { nodes, scenarios, toMermaid, type Scenario } from "../../samples/showcase/diagram";
+
+  const labelOf = (id: string) =>
+    nodes.find((node) => node.id === id)?.label.replace(/<br\/>/g, " · ") ?? id;
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-scenario-demo]")) {
+    const diagram = root.querySelector<HTMLElement>("[data-diagram]")!;
+    const title = root.querySelector<HTMLElement>("[data-title]")!;
+    const summary = root.querySelector<HTMLElement>("[data-summary]")!;
+    const path = root.querySelector<HTMLElement>("[data-path]")!;
+    const notes = root.querySelector<HTMLElement>("[data-notes]")!;
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-scenario]")];
+
+    let current: Scenario = scenarios[0];
+    let renders = 0;
+
+    const dark = () => document.documentElement.dataset.theme === "dark";
+
+    const describe = (scenario: Scenario) => {
+      title.textContent = scenario.title;
+      summary.textContent = scenario.summary;
+      path.replaceChildren(
+        ...scenario.path.map((id) => {
+          const item = document.createElement("li");
+          item.textContent = labelOf(id);
+          return item;
+        }),
+      );
+      notes.replaceChildren(
+        ...Object.entries(scenario.notes).flatMap(([id, text]) => {
+          const term = document.createElement("dt");
+          term.textContent = id;
+          const detail = document.createElement("dd");
+          detail.textContent = text;
+          return [term, detail];
+        }),
+      );
+    };
+
+    const draw = async () => {
+      const mine = ++renders;
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark() ? "dark" : "default",
+      });
+      const { svg } = await mermaid.render(`order-flow-${mine}`, toMermaid(current));
+      // Clicks can overtake each other while Mermaid renders, so only the latest drawing is shown.
+      if (mine === renders) diagram.innerHTML = svg;
+    };
+
+    const select = (scenario: Scenario) => {
+      current = scenario;
+      for (const button of buttons) {
+        button.setAttribute("aria-pressed", String(button.dataset.scenario === scenario.id));
+      }
+      describe(scenario);
+      void draw();
+    };
+
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        const scenario = scenarios.find((s) => s.id === button.dataset.scenario);
+        if (scenario) select(scenario);
+      });
+    }
+
+    // Redraw in the other colours when the site theme changes.
+    new MutationObserver(() => void draw()).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+
+    select(current);
+  }
+</script>
+
+<style>
+  .scenario-demo {
+    margin: 1.5rem 0;
+  }
+  .scenario-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  .scenario-buttons button {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 4px;
+    background: var(--sl-color-gray-7);
+    color: var(--sl-color-text);
+    padding: 0.35rem 0.7rem;
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+  .scenario-buttons button[aria-pressed="true"] {
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+  .scenario-buttons button:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 2px;
+  }
+  .scenario-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+  .scenario-info {
+    max-width: 48rem;
+  }
+  .scenario-diagram {
+    overflow-x: auto;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 4px;
+    padding: 0.75rem;
+    min-height: 24rem;
+  }
+  .scenario-diagram :global(svg) {
+    max-width: 100%;
+    height: auto;
+  }
+  .scenario-info h3 {
+    margin-top: 0;
+    font-size: 1.15rem;
+  }
+  .scenario-info h4 {
+    font-size: 0.95rem;
+    margin: 1rem 0 0.35rem;
+  }
+  .scenario-path {
+    font-size: 0.85rem;
+    padding-left: 1.25rem;
+    margin: 0;
+  }
+  .scenario-notes dt {
+    font-family: var(--sl-font-system-mono);
+    font-size: 0.8rem;
+    margin-top: 0.6rem;
+  }
+  .scenario-notes dd {
+    margin: 0.15rem 0 0;
+    font-size: 0.875rem;
+  }
+  .scenario-legend {
+    font-size: 0.8rem;
+    color: var(--sl-color-gray-2);
+    margin-top: 0.75rem;
+  }
+</style>

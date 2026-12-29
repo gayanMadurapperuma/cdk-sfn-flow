@@ -1,0 +1,46 @@
+---
+title: Service integrations
+description: The services a task can call, the task patterns each one supports, and how each helper scopes its permissions.
+sidebar:
+  order: 8
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/integrations.ts?raw";
+
+A task calls a service through an `Invoke` helper. Each helper grants only the action that call needs, on the
+resource you pass. The exception is `Invoke.sdk`, where you list the resources yourself.
+
+<Code code={sample} lang="ts" title="lib/orders-stack.ts" />
+
+## Supported services
+
+| Helper | Task patterns |
+|---|---|
+| `Invoke.lambda(fn)` | Request-response, callback |
+| `Invoke.dynamoGet`, `dynamoPut`, `dynamoUpdate`, `dynamoDelete` | Request-response |
+| `Invoke.dynamoQuery(table, params)` | Request-response |
+| `Invoke.sqs(queue, body)` | Request-response, callback |
+| `Invoke.sns(topic, message)` | Request-response, callback |
+| `Invoke.eventBridge({ source, detailType, detailExpr })` | Request-response, callback |
+| `Invoke.ecsRunTask({ … })` | Request-response, synchronous |
+| `Invoke.http(…)` | Request-response |
+| `Invoke.sdk({ service, action, iamResources, paramsExpr })` | Request-response |
+
+Use `TaskPattern.CALLBACK` or `TaskPattern.SYNC` only where the table allows it. The construct reports an error for
+any other combination, and lists the patterns the target supports.
+
+## Notes
+
+- `paramsExpr` on `Invoke.dynamoQuery` is merged with the table name. Query is granted on the table and its indexes.
+- For `Invoke.sdk`, list the resources precisely. A grant on `*` is reported with the `SdkWildcardResource` warning.
+- `Invoke.http` accepts only `https://` URLs, or a JSONata expression that produces one.
+- A callback task receives the task token as `taskToken` in its payload. See [Callbacks](../callbacks/).
+- A non-Lambda task cannot resolve S3 references. The construct warns with `NonLambdaReadsOffloadedInput` when such a
+  task reads data that may have been stored in S3. Keep those fields inline, or pass them through `assign`
+  variables. See [Large payloads](../large-payloads/).
+
+## Related
+
+- [Tasks](../tasks/): the options that apply to every task.
+- [Callbacks](../callbacks/): waiting for an external system to respond.

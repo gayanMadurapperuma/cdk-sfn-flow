@@ -38,18 +38,22 @@ purpose, update the snapshot with `npx projen test` and commit it.
 
 ## Releasing
 
-Releases are tag-driven. Pushing a tag `vX.Y.Z` on `main` runs `.github/workflows/release.yml`, which:
+Tags are created by `.github/workflows/tag.yml`, not by hand. After a `build` of `main` passes, the tag workflow:
 
-1. builds with `RELEASE_VERSION=X.Y.Z` (`.projenrc.ts` writes it into both package.json files),
-2. stages `cdk-sfn-flow` and `cdk-sfn-flow-runtime` on npm with `npm stage publish` (with provenance),
-3. publishes `cdk-sfn-flow` to PyPI when the `PYPI_TOKEN` secret is set,
-4. creates a GitHub release with generated notes and the built artifacts.
+1. works out the next version from the commits since the last tag with `build-tools/next-version.js`:
+   `feat:` gives a minor release, `fix:`, `perf:` and `revert:` give a patch, and `!` or a `BREAKING CHANGE:`
+   footer gives a major one (a minor one while the version is 0.x). Other commits (`docs`, `chore`, `ci`, `test`,
+   `refactor`, `build`, `style`) do not release,
+2. tags that commit `vX.Y.Z` and pushes the tag,
+3. starts `.github/workflows/release.yml` on the tag, which builds with `RELEASE_VERSION=X.Y.Z`, stages both packages
+   on npm with provenance, publishes `cdk-sfn-flow` to PyPI when `PYPI_TOKEN` is set, and creates or updates the
+   GitHub release with generated notes and the built artifacts.
 
-```bash
-git checkout main && git pull
-git tag -a v1.2.3 -m "v1.2.3"
-git push origin v1.2.3
-```
+To release without a new commit, or to force a bump, open Actions → **tag** → **Run workflow** on `main` and choose
+`auto`, `patch`, `minor` or `major`. A manual run only works on a commit whose build passed.
+
+Tags pushed by hand also start `release.yml`, so prefer the workflow. Do not create the GitHub release by hand: the
+release workflow creates it.
 
 Staged versions are not installable until a maintainer approves them with 2FA, either on npmjs.com (package → Staged versions → Approve) or with `npm stage list` and `npm stage approve <stage-id>`. Approve both packages.
 
@@ -60,13 +64,14 @@ Repository secrets:
 - `PYPI_TOKEN` (optional): PyPI API token. The PyPI upload is skipped when it is not set.
 - `PROJEN_GITHUB_TOKEN`: fine-grained token (Contents, Pull requests and Workflows: read/write on this repo) used by the nightly `upgrade` workflow to open dependency PRs.
 
-Before tagging, run the integration test once (it deploys to AWS; see `examples/order-flow/README.md`).
+Before a release, run the integration test once (it deploys to AWS; see `examples/order-flow/README.md`).
 
-Order of steps for a release `vX.Y.Z`:
+Order of steps for a release:
 
-1. Decide on the staged runtime before tagging. Approve the staged versions of both packages, or reject them, before
-   the next tag: approving an older staged version after a newer one moves `latest` back.
-2. Merge `dev` into `main` (merge commit), then tag `vX.Y.Z` on `main` and push the tag.
+1. Decide on the staged versions before the next release. Approve or reject the staged versions of both packages first:
+   approving an older staged version after a newer one moves `latest` back.
+2. Merge `dev` into `main` (merge commit). Every build of `main` that passes creates the release tag, so the tag
+   always points at a commit that was built and tested.
 3. Approve the staged `cdk-sfn-flow` and `cdk-sfn-flow-runtime` versions on npmjs.com.
 4. Check the release on the public registry:
 

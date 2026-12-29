@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "paths": {
+      "cdk-sfn-flow": ["../../src/index.ts"],
+      "cdk-sfn-flow-runtime": ["../../runtime/src/index.ts"]
+    }
+  },
+  "include": ["./*.ts", "./showcase/**/*.ts"]
+}

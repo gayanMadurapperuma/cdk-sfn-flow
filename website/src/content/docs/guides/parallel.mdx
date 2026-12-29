@@ -1,0 +1,39 @@
+---
+title: Parallel
+description: Run two or more branches at the same time and combine their results into one output.
+sidebar:
+  order: 5
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/parallel.ts?raw";
+
+`Step.parallel` runs two or more branches at the same time. Each branch is a list of steps, like the top level of a
+workflow. When every branch has finished, the output is an object with one key per branch, named after the branch.
+
+<Code code={sample} lang="ts" title="lib/enrich-stack.ts" />
+
+In the example, the next step reads `$states.input.pricing` and `$states.input.stock`.
+
+## Options
+
+| Option | Purpose |
+|---|---|
+| `branches` | At least two branches. Each has a `name`, which must be unique and not empty, and a list of `steps`. |
+| `next`, `comment`, `assign`, `output` | Shared fields. `output` replaces the combined output. |
+| `retry`, `disableRetry`, `catchErrors` | Failure handling for the whole parallel state. See [Errors and retries](../errors-and-retries/). |
+
+## Behaviour and limits
+
+- If one branch fails, the parallel state fails. A `catchErrors` entry on the parallel step can handle it. Without
+  one, the workflow's default catch applies.
+- A parallel state is retried only when it sets `retry`, or sets `disableRetry: false`. A retry runs every branch
+  again, on top of the retries of the tasks inside.
+- Each branch is its own list of steps, so a `next` inside a branch names a step in that same branch.
+- The combined output is held in the state, so Step Functions' 256 KB limit applies to it. For large results, see
+  [Large payloads](../large-payloads/).
+
+## Related
+
+- [Map](../map/): run the same steps over a list of items.
+- [Errors and retries](../errors-and-retries/): catching a failure in one branch.

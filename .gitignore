@@ -31,6 +31,10 @@ jspm_packages/
 .cache
 cdk.out/
 .DS_Store
+website/node_modules/
+website/dist/
+website/.astro/
+website/src/content/docs/reference/api/
 /test-reports/
 junit.xml
 /coverage/
@@ -51,5 +55,7 @@ junit.xml
 .jsii
 !/API.md
 !/.github/workflows/pull-request-lint.yml
+!/.github/workflows/docs.yml
+!/.github/workflows/tag.yml
 !/.github/workflows/release.yml
 !/.projenrc.ts

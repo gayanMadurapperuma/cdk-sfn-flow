@@ -47,6 +47,7 @@
     "coverage",
     "runtime/",
     "examples/",
+    "website/",
     "!.projenrc.ts",
     "!projenrc/**/*.ts"
   ],

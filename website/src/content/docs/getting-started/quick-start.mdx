@@ -1,0 +1,22 @@
+---
+title: Quick start
+description: Build a workflow with one Lambda task in a CDK stack.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/quick-start.ts?raw";
+
+This page builds a stack with one Lambda function and a workflow that calls it. The example is type-checked
+against the library source on every docs build.
+
+<Code code={sample} lang="ts" title="lib/order-stack.ts" />
+
+## What this produces
+
+- A Step Functions state machine with a `Validate` task, retries and catches from the library's defaults.
+- An IAM role that can invoke only `ValidateFn`.
+- A log group and X-Ray tracing, on by default.
+
+Use `FlowWorkflow.stateMachine` to get the state machine, for example to grant permission to start executions.
+
+The [API reference](../../reference/api/constructs/) lists every option.

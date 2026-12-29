@@ -1,0 +1,71 @@
+---
+title: Errors and retries
+description: How failed steps are retried and caught, and how the default behaviour can be changed per workflow or per step.
+sidebar:
+  order: 10
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/errors.ts?raw";
+
+Each resilient step (a task, parallel, map or subflow) can retry a failure and route an error to another step. A workflow
+sets the defaults for every top-level step, and a step can override them.
+
+<Code code={sample} lang="ts" title="lib/payment-stack.ts" />
+
+## Retries
+
+By default, a task retries `States.TaskFailed` and the Lambda service errors, up to three retries (four runs in total).
+The first retry waits two seconds, each later wait doubles, and full jitter is applied.
+
+| Option | Default | Purpose |
+|---|---|---|
+| `errors` | `States.TaskFailed` and the Lambda service errors | Error names to retry, for example `RetryPresets.lambdaTransient`. |
+| `attempts` | 3 | Number of retries. `attempts: 3` means four runs in total. |
+| `interval` | 2 seconds | Delay before the first retry. |
+| `backoffRate` | 2 | Multiplier for each later delay. |
+| `maxDelay` | None | Upper limit for any delay. |
+| `jitter` | Full | Jitter strategy. |
+
+`States.TaskFailed` matches every error except `States.Timeout`. A function can fail after it has already caused a side
+effect, such as charging a card, and a retry then repeats that side effect. For a function that is not idempotent, retry
+only the Lambda service errors:
+
+```ts
+retry: { errors: RetryPresets.lambdaTransient, attempts: 2 }
+```
+
+`disableRetry: true` turns off retries for a step. A parallel, map or subflow is retried only when it sets `retry`, or
+sets `disableRetry: false`.
+
+## Catches
+
+A catch routes an error to another step, instead of failing the execution.
+
+- `catchErrors` is a list of `{ errors, next }` entries, checked in order.
+- A step's own `catchErrors` replaces the workflow default for that step. If you still want the fallback, list
+  `States.ALL` in the step's own list, as the example does.
+- `defaults.catchErrors` applies to top-level steps only. Its targets must be top-level steps. A failure inside a
+  parallel branch or map iterator reaches the parallel or map step, which can catch it.
+
+## Failure alerts
+
+When `alarms.topic` is set, and the workflow has no `defaults.catchErrors`, every top-level step without its own catch
+gets this chain:
+
+1. `FlowCaptureFailure` keeps the original error.
+2. `FlowNotifyFailure` publishes it to the topic.
+3. `FlowFailed` fails the execution with the same error.
+
+If the publish fails, the execution fails with `FlowFailedAlertError` and the original error is kept. The alert failure is
+not reported in place of the real one.
+
+## Timeouts
+
+`defaults.timeout` applies to every task and subflow. A step's own `timeout` overrides it. A timeout fails the step with
+`States.Timeout`. `States.TaskFailed` does not match that error, so it is not retried unless you list it.
+
+## Related
+
+- [Tasks](../tasks/): the options that apply to every task.
+- [Monitoring](../monitoring/): alarms and logs for failed executions.

@@ -1,0 +1,60 @@
+---
+title: Callbacks and approvals
+description: Pause a workflow until an external system or a person completes the task.
+sidebar:
+  order: 9
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/callbacks.ts?raw";
+
+A callback task pauses the workflow until someone sends a response with the task token. Use it for approvals, for a
+human review, or for an external system that responds later.
+
+<Code code={sample} lang="ts" title="lib/approval-stack.ts" />
+
+## How it works
+
+1. The task starts the Lambda function, or other service, and passes it a `taskToken` in its payload.
+2. The workflow waits. The execution does not run any compute while it waits.
+3. The external party calls `SendTaskSuccess` with the token and an output, or `SendTaskFailure` to fail the step.
+4. The workflow continues from the step, using that output as the state.
+
+## Options
+
+Set `pattern: TaskPattern.CALLBACK` on a task. The options in [Tasks](../tasks/) apply as well. A callback task should
+always set `timeout`.
+
+## Handling the token
+
+The task token lets whoever holds it complete the task. Treat it as a credential:
+
+- Do not write it to logs, metrics or error messages.
+- Store it only where the approver can read it, such as an approvals table with a time to live that matches the
+  timeout. Restrict read access to the approvers.
+- Discard the stored token after the task completes.
+
+## Offloaded input
+
+When the input of a callback task is a reference to S3, the token must travel with the resolved data. Runtime 0.2.1
+and later keep it. With an older runtime, wrap the input in an inline object with the task's `input` option, so the token
+is merged into a plain object:
+
+```ts
+Step.task('Approval', {
+  invoke: Invoke.lambda(notifyFn),
+  pattern: TaskPattern.CALLBACK,
+  input: '{% { "order": $states.input } %}',
+});
+```
+
+## Limits
+
+- A callback task without a `timeout` triggers the `CallbackWithoutTimeout` warning. The execution could then wait for
+  up to a year.
+- Callbacks are not available in `EXPRESS` workflows. The construct reports an error for them.
+
+## Related
+
+- [Tasks](../tasks/): the `pattern` option and its defaults.
+- [Errors and retries](../errors-and-retries/): what happens when the timeout expires.

@@ -1,0 +1,46 @@
+---
+title: Tasks
+description: Run work in a service with Step.task, and control its input, timeout, retries and task pattern.
+sidebar:
+  order: 2
+---
+
+import { Code } from "@astrojs/starlight/components";
+import sample from "../../../../samples/tasks.ts?raw";
+
+A task calls a service. `Step.task` takes an `invoke` target, such as `Invoke.lambda(fn)`, and the options below control
+how the call is made. For the list of services, see [Service integrations](../integrations/).
+
+<Code code={sample} lang="ts" title="lib/pricing-stack.ts" />
+
+## Options
+
+| Option | Default | Purpose |
+|---|---|---|
+| `invoke` | required | The service to call, such as `Invoke.lambda(fn)` or `Invoke.dynamoGet(table, params)`. |
+| `pattern` | `REQUEST_RESPONSE` | `REQUEST_RESPONSE` continues when the service responds. `SYNC` waits for a job to finish. `CALLBACK` waits for `SendTaskSuccess`. See [Callbacks](../callbacks/). |
+| `input` | `{% $states.input %}` | A JSONata expression for the task's input. Only targets that take an input accept it. |
+| `timeout` | `defaults.timeout`, if set | Maximum time for the task. The task fails with `States.Timeout` when it expires. |
+| `heartbeat` | None | Maximum time between heartbeats, for tasks that send them. |
+| `keepInline` | None | Fields that stay in the state when the output is stored in S3. `Invoke.lambda` tasks only. See [Large payloads](../large-payloads/). |
+| `retry`, `disableRetry`, `catchErrors` | Built-in retry | Failure handling. See [Errors and retries](../errors-and-retries/). |
+
+## Behaviour
+
+- Tasks retry by default. The default covers `States.TaskFailed` and the Lambda service errors. A retry can run the work
+  again after a partial success. For a function that is not idempotent, retry only Lambda's own transient errors with
+  `RetryPresets.lambdaTransient`.
+- The `input` expression decides what the service receives. Send only the fields it needs, instead of the whole state.
+- A task that calls a Lambda function passes the function's return value as its output. Other services return their own
+  response shape, such as `{ Item: … }` for a DynamoDB read.
+
+## Limits
+
+- A `CALLBACK` task without a `timeout` triggers the `CallbackWithoutTimeout` warning. See [Callbacks](../callbacks/).
+- `keepInline` applies to `Invoke.lambda` tasks only. `input` is rejected for targets that do not take one.
+- A pattern the service does not support is an error. The message lists the patterns it does support.
+
+## Related
+
+- [Service integrations](../integrations/): the supported services and their patterns.
+- [Errors and retries](../errors-and-retries/): how failures are retried and caught.
