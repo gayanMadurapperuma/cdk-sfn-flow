@@ -30,13 +30,11 @@ validation, payload warnings, scoped grants and a generated global catch. The
 - **Errors at synth, not in production.** Configuration problems fail `cdk synth` with the step path, such as
   `Enrich > pricing > GetPrice`.
 - **Observable.** Error logs and X-Ray tracing are on by default. CloudWatch alarms are one prop away.
-- **TypeScript and Python**, from one construct library.
 
 ## Install
 
 ```bash
 npm install cdk-sfn-flow                 # TypeScript / JavaScript
-pip install cdk-sfn-flow                 # Python
 npm install cdk-sfn-flow-runtime         # Lambda handlers (only for PayloadStrategy.S3 / AUTO)
 ```
 
@@ -82,20 +80,6 @@ This example is synthesised and snapshot-tested in `test/readme-example.test.ts`
 [`examples/order-flow`](https://github.com/gayanMadurapperuma/cdk-sfn-flow/tree/main/examples/order-flow) shows the fix,
 which sends only fields that are kept inline.
 
-Python:
-
-```python
-from cdk_sfn_flow import FlowWorkflow, Invoke, PayloadStrategy, Step, PayloadConfig
-
-FlowWorkflow(self, "OrderFlow",
-    payload=PayloadConfig(strategy=PayloadStrategy.AUTO),
-    steps=[
-        Step.task("Validate", invoke=Invoke.lambda_(validate_fn)),
-        Step.succeed("Done"),
-    ],
-)
-```
-
 ## What it builds
 
 ![The quick start's workflow: validate, parallel enrichment, an approval branch, shipping and failure notification](https://raw.githubusercontent.com/gayanMadurapperuma/cdk-sfn-flow/main/docs/images/order-flow.png)
@@ -108,7 +92,7 @@ larger order workflow, with a diagram for each path an order can take.
 | | Plain CDK | `@matthewbonig/state-machine` | ASL `DefinitionBody.fromFile` | **cdk-sfn-flow** |
 |---|---|---|---|---|
 | Authoring model | state by state | ASL JSON/YAML + overrides | ASL JSON | behaviour config |
-| Typed (TS / Python) | yes | partly | no | yes |
+| Typed | yes | partly | no | yes |
 | Automatic IAM | yes | manual | manual | yes, least privilege |
 | Retry/catch defaults | manual | manual | manual | yes |
 | Large payloads (S3 claim check) | manual | manual | manual | **built in** |
@@ -136,6 +120,7 @@ larger order workflow, with a diagram for each path an order can take.
 ## Roadmap
 
 - YAML/JSON config loader
+- Publish the Python package to PyPI
 - Python port of `cdk-sfn-flow-runtime`
 - More invoke targets (Glue, Batch, Bedrock, CodeBuild)
 - `middy-store` reference adapter

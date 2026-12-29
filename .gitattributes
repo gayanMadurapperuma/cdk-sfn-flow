@@ -9,6 +9,7 @@
 /.github/workflows/docs.yml linguist-generated
 /.github/workflows/pull-request-lint.yml linguist-generated
 /.github/workflows/release.yml linguist-generated
+/.github/workflows/tag.yml linguist-generated
 /.github/workflows/upgrade-dev.yml linguist-generated
 /.gitignore linguist-generated
 /.mergify.yml linguist-generated

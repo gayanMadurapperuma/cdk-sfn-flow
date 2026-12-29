@@ -337,11 +337,122 @@ docsWorkflow?.addJobs({
   },
 });
 
+// Release tags are created from commits on main (see the "tag" workflow). Tags pushed by the
+// default token do not start workflows, so the tag workflow starts this one with workflow_dispatch.
+const tagWorkflow = project.github?.addWorkflow("tag");
+tagWorkflow?.on({
+  // Runs after a build of main succeeds, so a tag only ever points at a commit that passed.
+  workflowRun: {
+    workflows: ["build"],
+    types: ["completed"],
+    branches: ["main"],
+  },
+  workflowDispatch: {
+    inputs: {
+      bump: {
+        description:
+          "auto reads the commits since the last tag (feat: minor, fix/perf/revert: patch, breaking: major).",
+        type: "choice",
+        options: ["auto", "patch", "minor", "major"],
+        default: "auto",
+        required: true,
+      },
+    },
+  },
+});
+tagWorkflow?.addJobs({
+  tag: {
+    name: "Tag and release",
+    runsOn: ["ubuntu-latest"],
+    // A successful build of main, or a manual run on main.
+    if: "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')",
+    permissions: {
+      contents: github.workflows.JobPermission.WRITE,
+      actions: github.workflows.JobPermission.WRITE,
+    },
+    // One tag at a time; a second run waits instead of racing for the same version.
+    concurrency: { group: "tag", "cancel-in-progress": false },
+    steps: [
+      {
+        name: "Checkout",
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        with: {
+          "fetch-depth": 0,
+          ref: "${{ github.event.workflow_run.head_sha || github.sha }}",
+        },
+      },
+      {
+        name: "Check the build passed for this commit",
+        if: "github.event_name == 'workflow_dispatch'",
+        env: { GH_TOKEN: "${{ github.token }}" },
+        run: [
+          'OK="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$(git rev-parse HEAD)&status=success" --jq .total_count)"',
+          'test "$OK" -gt 0 || { echo "No successful build for this commit on main."; exit 1; }',
+        ].join("\n"),
+      },
+      {
+        name: "Work out the version",
+        id: "version",
+        env: { BUMP: "${{ github.event.inputs.bump || 'auto' }}" },
+        // Assign first: a failed script must fail the step, not pass with an empty version.
+        run: [
+          'VERSION="$(node build-tools/next-version.js --bump "$BUMP")"',
+          'echo "version=$VERSION" >> "$GITHUB_OUTPUT"',
+        ].join("\n"),
+      },
+      {
+        name: "Warn if the previous version is not on npm",
+        if: "steps.version.outputs.version != ''",
+        run: [
+          "PREV=\"$(git tag --merged HEAD --list 'v*.*.*' --sort=-v:refname | head -1)\"",
+          'npm view "cdk-sfn-flow@${PREV#v}" version >/dev/null 2>&1 || echo "::warning::cdk-sfn-flow ${PREV#v} is not on npm yet. Approve or reject its staged version before this release."',
+        ].join("\n"),
+      },
+      {
+        name: "Create the tag",
+        id: "tag",
+        if: "steps.version.outputs.version != ''",
+        env: { VERSION: "${{ steps.version.outputs.version }}" },
+        run: [
+          'if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then echo "v$VERSION already exists."; exit 1; fi',
+          'git config user.name "github-actions[bot]"',
+          'git config user.email "41898282+github-actions[bot]@users.noreply.github.com"',
+          'git tag -a "v$VERSION" -m "v$VERSION" "$(git rev-parse HEAD)"',
+          'git push origin "refs/tags/v$VERSION"',
+        ].join("\n"),
+      },
+      {
+        name: "Start the release",
+        if: "steps.version.outputs.version != ''",
+        env: {
+          GH_TOKEN: "${{ github.token }}",
+          GH_REPO: "${{ github.repository }}",
+          VERSION: "${{ steps.version.outputs.version }}",
+        },
+        run: 'gh workflow run release.yml --ref "v$VERSION"',
+      },
+      {
+        name: "Summary",
+        if: "steps.version.outputs.version != ''",
+        env: { VERSION: "${{ steps.version.outputs.version }}" },
+        run: 'echo "Released v$VERSION: tagged and the release workflow started." >> "$GITHUB_STEP_SUMMARY"',
+      },
+      {
+        name: "No release due",
+        if: "steps.version.outputs.version == ''",
+        run: 'echo "No release is due: no feat, fix, perf or revert since the last tag." >> "$GITHUB_STEP_SUMMARY"',
+      },
+    ],
+  },
+});
+
 const releaseWorkflow = project.github?.addWorkflow("release");
-releaseWorkflow?.on({ push: { tags: ["v*.*.*"] } });
+releaseWorkflow?.on({ push: { tags: ["v*.*.*"] }, workflowDispatch: {} });
 releaseWorkflow?.addJobs({
   release: {
     runsOn: ["ubuntu-latest"],
+    // Only tags; a manual run on a branch must not publish.
+    if: "startsWith(github.ref, 'refs/tags/v')",
     // The npm trusted publishers are bound to this environment, which only accepts v* tags.
     environment: "npm",
     // id-token: npm trusted publishing (OIDC) and provenance attestations.
@@ -412,9 +523,15 @@ releaseWorkflow?.addJobs({
         ].join("\n"),
       },
       {
-        name: "Create GitHub release",
+        name: "Create or update GitHub release",
         env: { GH_TOKEN: "${{ github.token }}" },
-        run: 'gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes dist/js/*.tgz dist/python/* runtime/dist/js/*.tgz',
+        run: [
+          'if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then',
+          '  gh release upload "$GITHUB_REF_NAME" --clobber dist/js/*.tgz dist/python/* runtime/dist/js/*.tgz',
+          "else",
+          '  gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes dist/js/*.tgz dist/python/* runtime/dist/js/*.tgz',
+          "fi",
+        ].join("\n"),
       },
     ],
   },

@@ -56,5 +56,6 @@ junit.xml
 !/API.md
 !/.github/workflows/pull-request-lint.yml
 !/.github/workflows/docs.yml
+!/.github/workflows/tag.yml
 !/.github/workflows/release.yml
 !/.projenrc.ts
